@@ -2113,7 +2113,7 @@ impl PlayerView {
         let sb_actions = store::settings_snapshot().sb_actions.clone();
         let frac = if duration > 0.0 { (time / duration) as f32 } else { 0.0 };
         let hover = self.hover_frac.filter(|_| duration > 0.0 && self.hovering);
-        let accent = p.accent;
+        let accent: Hsla = rgb(0xFF0033).into();
         let seek_b = self.seek_bounds.clone();
         let vol_b = self.vol_bounds.clone();
         let _ = window;
@@ -2149,16 +2149,17 @@ impl PlayerView {
             let seg = div()
                 .relative()
                 .size_full()
+                .rounded_full()
                 .overflow_hidden()
-                .bg(hsla(0., 0., 1., 0.25))
+                .bg(hsla(0., 0., 1., 0.24))
                 .children(cache.iter().filter_map(|&(start, end)| {
                     if duration <= 0.0 { return None }
                     let left = local((start / duration) as f32);
                     let right = local((end / duration) as f32);
-                    (right > left).then(|| div().absolute().top_0().left(relative(left)).h_full().w(relative(right - left)).bg(hsla(0., 0., 1., 0.4)))
+                    (right > left).then(|| div().absolute().top_0().left(relative(left)).h_full().w(relative(right - left)).rounded_full().bg(hsla(0., 0., 1., 0.42)))
                 }))
-                .when_some(hover, |d, hv| d.child(div().absolute().top_0().left_0().h_full().w(relative(local(hv))).bg(hsla(0., 0., 1., 0.5))))
-                .child(div().absolute().top_0().left_0().h_full().w(relative(local(frac))).bg(accent));
+                .when_some(hover, |d, hv| d.child(div().absolute().top_0().left_0().h_full().w(relative(local(hv))).rounded_full().bg(hsla(0., 0., 1., 0.5))))
+                .child(div().absolute().top_0().left_0().h_full().w(relative(local(frac))).rounded_full().bg(accent));
             bar = bar.child(
                 div()
                     .absolute()
@@ -2203,16 +2204,16 @@ impl PlayerView {
         if show_heatmap {
             bar = bar.child(render_heatmap(&heatmap, duration, base_h));
         }
+        let dot = if active { 13. } else { 11. };
         bar = bar.child(
             div()
                 .absolute()
-                .top(px(base_h / 2. - 6.5))
+                .top(px(base_h / 2. - dot / 2.))
                 .left(relative(frac))
-                .ml(px(-6.5))
-                .size(px(13.))
+                .ml(px(-dot / 2.))
+                .size(px(dot))
                 .rounded_full()
-                .bg(accent)
-                .when(!active, |d| d.invisible()),
+                .bg(accent),
         );
 
         // hover preview: storyboard frame, chapter title, SponsorBlock category, time
