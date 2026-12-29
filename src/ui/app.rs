@@ -3802,16 +3802,16 @@ impl AppView {
                             .id("logo")
                             .flex()
                             .items_center()
-                            .gap_1p5()
+                            .gap_2()
                             .px_2()
-                            .py_1()
+                            .py_1p5()
                             .rounded_lg()
                             .cursor_pointer()
                             .hover(move |s| s.bg(p.surface))
                             .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Home")).build(window, cx))
                             .on_click(Self::open_route_click(Route::Home, cx))
                             .on_aux_click(Self::middle_click_new_tab(Route::Home, cx))
-                            .child(crate::ui::logo(px(28.)))
+                            .child(crate::ui::logo(px(21.)))
                             .when(wide, |d| d.child(crate::ui::brand_wordmark(cx))),
                     )
                     .child(div().w(px(1.)).h_5().mx_1().bg(p.border))
@@ -4682,7 +4682,7 @@ impl AppView {
                             |d, t| d.opacity(0.25 + 0.55 * t),
                         ),
                     )
-                    .child(crate::ui::logo(px(64.))),
+                    .child(crate::ui::logo(px(44.))),
             )
             .child(
                 div()

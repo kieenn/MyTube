@@ -471,18 +471,34 @@ pub fn copy_text_to_clipboard(text: String, cx: &mut App) {
     toast(cx, crate::i18n::t("Copied to clipboard"));
 }
 
-/// The MyTube app logo icon.
-pub fn logo(size: Pixels) -> Img {
-    img(SharedString::from("brand/logo.svg")).size(size).flex_none()
+/// Crisp native-vector MyTube Play badge (rendered directly by GPUI's SDF & SVG renderer
+/// instead of downscaled raster `img()`, so it stays razor-sharp at every Windows DPI).
+pub fn logo(height: Pixels) -> Div {
+    let w = height * 1.42;
+    let r = height * 0.30;
+    let tri = height * 0.52;
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w(w)
+        .h(height)
+        .rounded(r)
+        .bg(rgb(0xFF0033))
+        .pl(height * 0.06)
+        .child(icon("play-fill").size(tri).text_color(white()))
 }
 
-/// MyTube wordmark next to the minimalist red Play icon.
+/// MyTube wordmark optically aligned with `logo(px(21.))`.
 pub fn brand_wordmark(cx: &App) -> Div {
     let p = pal(cx);
     div()
         .flex()
-        .items_baseline()
-        .text_lg()
+        .items_center()
+        .h(px(21.))
+        .text_size(px(17.))
+        .line_height(px(21.))
         .font_weight(FontWeight::BOLD)
         .text_color(p.text)
         .child("MyTube")
