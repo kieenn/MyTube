@@ -1847,8 +1847,10 @@ impl WatchPage {
                     .flex()
                     .items_center()
                     .gap_1()
-                    .px_1p5()
+                    .pl_1p5()
+                    .pr_3p5()
                     .py_0p5()
+                    .w_full()
                     .when(is_active, |d| d.bg(active_bg))
                     .when(!is_active, |d| d.hover(move |s| s.bg(row_hover)))
                     .child(
@@ -1860,7 +1862,7 @@ impl WatchPage {
                             .text_center()
                             .child(if is_active { "▶".to_string() } else { (i + 1).to_string() }),
                     )
-                    .child(compact_row(
+                    .child(div().flex_1().min_w_0().child(compact_row(
                         v,
                         size(px(100.), px(56.)),
                         false,
@@ -1875,7 +1877,7 @@ impl WatchPage {
                         })),
                         extra,
                         cx,
-                    )),
+                    ))),
             );
         }
         let plc2 = pl.clone();
@@ -1968,7 +1970,17 @@ impl WatchPage {
                                 ),
                         ),
                 )
-                .child(nested_scroll("queue-wrap", list))
+                .child(
+                    div()
+                        .relative()
+                        .w_full()
+                        .child(nested_scroll("queue-wrap", list))
+                        .child(
+                            gpui_kit::component::scroll::Scrollbar::vertical(&self.queue_scroll)
+                                .id("queue-scrollbar")
+                                .mode(gpui_kit::component::scroll::ScrollbarMode::Always),
+                        ),
+                )
                 .into_any_element(),
         )
     }

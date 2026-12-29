@@ -2247,7 +2247,8 @@ impl PlayerView {
                         ),
                 )
             });
-            let box_w = if sb_labels.is_empty() { fw } else { fw.max(px(240.)) };
+            let _ = sb_labels;
+            let box_w = fw;
             let b = self.seek_bounds.get();
             let half = box_w / 2.;
             let x = (b.size.width * (t / duration.max(0.001)) as f32).max(half).min((b.size.width - half).max(half));
@@ -2276,30 +2277,6 @@ impl PlayerView {
                             .truncate()
                             .max_w_full()
                             .child(c),
-                    )
-                })
-                .when(!sb_labels.is_empty(), |d| {
-                    d.child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .justify_center()
-                            .gap_1()
-                            .max_w_full()
-                            .children(sb_labels.into_iter().map(|(color, name)| {
-                                div()
-                                    .flex()
-                                    .items_center()
-                                    .gap_1p5()
-                                    .px_2()
-                                    .py_0p5()
-                                    .rounded_full()
-                                    .bg(pill_bg)
-                                    .shadow_md()
-                                    .max_w_full()
-                                    .child(div().flex_none().size_2().rounded_full().bg(rgb(color)))
-                                    .child(div().text_xs().text_color(white()).font_weight(FontWeight::MEDIUM).truncate().child(translate(name)))
-                            })),
                     )
                 })
                 .child(
