@@ -3895,7 +3895,7 @@ impl AppView {
                                     .pr_1p5()
                                     .min_w_0()
                                     .overflow_hidden()
-                                    .child(div().flex_1().min_w_0().child(Input::new(&self.search).appearance(false).cleanable(false)))
+                                    .child(div().flex_1().min_w_0().child(Input::new(&self.search).appearance(false).cleanable(false).text_base()))
                                     .when(!search_empty, |d| {
                                         d.child(
                                             div()
