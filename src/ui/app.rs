@@ -3766,7 +3766,6 @@ impl AppView {
         let wide = width >= rem * 56.;
         let search_focused = self.search.read(cx).focus_handle(cx).is_focused(window);
         let search_empty = self.search.read(cx).value().is_empty();
-        let queue_len = player(cx).read(cx).queue.len();
         let bar = div()
             .id("topbar")
             .flex()
@@ -4007,57 +4006,6 @@ impl AppView {
                     .flex_none()
                     .items_center()
                     .gap_1()
-                    .when(queue_len > 0, |d| {
-                        d.child(
-                            div()
-                                .id("topbar-queue")
-                                .flex()
-                                .flex_none()
-                                .items_center()
-                                .gap_1p5()
-                                .h_9()
-                                .px_2p5()
-                                .rounded_full()
-                                .bg(p.chip)
-                                .border_1()
-                                .border_color(p.border)
-                                .cursor_pointer()
-                                .hover(move |s| s.bg(p.hover))
-                                .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Queue")).build(window, cx))
-                                .child(icon("list-video").size_4().text_color(p.text))
-                                .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(queue_len.to_string()))
-                                .on_click(|ev, window, cx| {
-                                    let pl = player(cx);
-                                    let (queue, pos) = {
-                                        let r = pl.read(cx);
-                                        (r.queue.clone(), r.queue_pos)
-                                    };
-                                    let mut items: Vec<MenuItem> = queue
-                                        .into_iter()
-                                        .enumerate()
-                                        .take(12)
-                                        .map(|(i, v)| {
-                                            let is_cur = pos == Some(i);
-                                            let label = if is_cur { format!("▶ {}", v.title) } else { v.title.clone() };
-                                            MenuItem::new(if is_cur { "play-fill" } else { "film" }, label, move |window, cx| {
-                                                let p = player(cx);
-                                                p.update(cx, |p, cx| p.play_queue_index(i, cx));
-                                                navigate(Route::Watch { id: v.id.clone(), playlist: None, start: None }, window, cx);
-                                            })
-                                        })
-                                        .collect();
-                                    items.push(
-                                        MenuItem::new("trash-2", t("Clear queue"), |_, cx| {
-                                            player(cx).update(cx, |p, cx| p.clear_queue(cx));
-                                            toast(cx, t("Queue cleared"));
-                                            cx.refresh_windows();
-                                        })
-                                        .divider(true),
-                                    );
-                                    open_menu(ev.position(), items, window, cx);
-                                }),
-                        )
-                    })
                     .child(self.render_dl_button(cx))
                     .when(roomy, |d| {
                         d.child(
