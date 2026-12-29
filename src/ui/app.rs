@@ -3851,16 +3851,16 @@ impl AppView {
             .child(drag_gap("drag-l").flex_1().min_w(px(12.)))
             .child({
                 let box_border = if search_focused {
-                    if p.dark { hsla(0., 0., 1., 0.34) } else { hsla(0., 0., 0., 0.35) }
+                    if p.dark { hsla(0., 0., 1., 0.30) } else { hsla(0., 0., 0., 0.32) }
                 } else if p.dark {
-                    hsla(0., 0., 1., 0.13)
+                    hsla(0., 0., 1., 0.15)
                 } else {
-                    hsla(0., 0., 0., 0.14)
+                    hsla(0., 0., 0., 0.15)
                 };
-                let box_bg = if p.dark { rgb(0x141414).into() } else { p.bg };
-                let btn_bg = if p.dark { hsla(0., 0., 1., 0.07) } else { hsla(0., 0., 0., 0.04) };
-                let btn_hover = if p.dark { hsla(0., 0., 1., 0.13) } else { hsla(0., 0., 0., 0.08) };
-                let divider_col = if p.dark { hsla(0., 0., 1., 0.1) } else { hsla(0., 0., 0., 0.1) };
+                let box_bg = if p.dark { rgb(0x121212).into() } else { p.bg };
+                let btn_bg = if p.dark { hsla(0., 0., 1., 0.10) } else { hsla(0., 0., 0., 0.05) };
+                let btn_hover = if p.dark { hsla(0., 0., 1., 0.16) } else { hsla(0., 0., 0., 0.09) };
+                let divider_col = if p.dark { hsla(0., 0., 1., 0.12) } else { hsla(0., 0., 0., 0.12) };
                 let sug_bg: Hsla = if p.dark { rgb(0x1e1e1e).into() } else { rgb(0xffffff).into() };
                 let sug_border = if p.dark { hsla(0., 0., 1., 0.1) } else { hsla(0., 0., 0., 0.1) };
                 let sug_hover = if p.dark { hsla(0., 0., 1., 0.08) } else { hsla(0., 0., 0., 0.05) };
@@ -3892,15 +3892,38 @@ impl AppView {
                                     .h_full()
                                     .items_center()
                                     .pl_4()
-                                    .pr_2p5()
+                                    .pr_1p5()
                                     .min_w_0()
                                     .overflow_hidden()
-                                    .when(search_focused, |d| d.child(icon("search").size_4().mr_2().text_color(p.text2)))
-                                    .child(div().flex_1().min_w_0().child(Input::new(&self.search).appearance(false).cleanable(true)))
+                                    .child(div().flex_1().min_w_0().child(Input::new(&self.search).appearance(false).cleanable(false)))
+                                    .when(!search_empty, |d| {
+                                        d.child(
+                                            div()
+                                                .id("search-clear")
+                                                .flex()
+                                                .flex_none()
+                                                .items_center()
+                                                .justify_center()
+                                                .size_8()
+                                                .rounded_full()
+                                                .cursor_pointer()
+                                                .hover(move |s| s.bg(sug_hover))
+                                                .child(icon("x").size_5().text_color(p.text))
+                                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                                .on_click(cx.listener(|this, _, window, cx| {
+                                                    this.search.update(cx, |s, cx| s.set_value(String::new(), window, cx));
+                                                    this.sel_suggestion = None;
+                                                    this.update_suggestions(String::new(), cx);
+                                                    let fh = this.search.read(cx).focus_handle(cx);
+                                                    window.focus(&fh, cx);
+                                                })),
+                                        )
+                                    })
                                     .when(!search_focused && search_empty && wide, |d| {
                                         d.child(
                                             div()
                                                 .flex_none()
+                                                .mr_1()
                                                 .px_1p5()
                                                 .py_0p5()
                                                 .rounded_md()
@@ -3921,14 +3944,14 @@ impl AppView {
                                     .flex_none()
                                     .items_center()
                                     .justify_center()
-                                    .w(rems(3.75))
+                                    .w(rems(4.))
                                     .h_full()
                                     .rounded_r_full()
                                     .bg(btn_bg)
                                     .cursor_pointer()
                                     .hover(move |s| s.bg(btn_hover))
                                     .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Search")).build(window, cx))
-                                    .child(icon("search").size_4().text_color(p.text))
+                                    .child(icon("search").size_5().text_color(p.text))
                                     .on_click(cx.listener(|this, _, window, cx| {
                                         let q = this.search.read(cx).value().to_string();
                                         this.submit_search(q, window, cx);
