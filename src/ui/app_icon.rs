@@ -78,11 +78,9 @@ pub fn accent_stops(accent: u32) -> [u32; 3] {
     [shift(accent, -12., 1.0, 1.18), accent, shift(accent, 32., 0.95, 0.72)]
 }
 
-/// The logo SVG recoloured for `accent` (served as `brand/logo-<rrggbb>.svg`).
-pub fn logo_svg(accent: u32) -> String {
-    let base = include_str!("../../assets/logo.svg");
-    let [a, b, c] = accent_stops(accent);
-    base.replace("#FF5A5F", &format!("#{a:06X}")).replace("#F0307E", &format!("#{b:06X}")).replace("#7A3CF5", &format!("#{c:06X}"))
+/// The YouTube logo SVG (served as `brand/logo-<rrggbb>.svg`).
+pub fn logo_svg(_accent: u32) -> String {
+    include_str!("../../assets/logo.svg").to_string()
 }
 
 /// Applies the icon for the current accent everywhere outside the app's own UI.

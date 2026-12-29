@@ -654,6 +654,8 @@ fn shorts_shelf(key: String, rows: Vec<&HistRow>, shelf: &mut Shelf, view_w: f32
                 .id(SharedString::from(format!("{key}-shelf")))
                 .relative()
                 .w_full()
+                .py_2()
+                .my(px(-8.))
                 .overflow_hidden()
                 // the wheel pages the shelf like the arrows, and never the page under it
                 .on_scroll(cx.listener(move |this, ev: &ScrollEvent, window, cx| {
@@ -725,12 +727,15 @@ impl Render for LibraryPage {
                 let id = pl.id;
                 div()
                     .id(SharedString::from(format!("lp-{id}")))
+                    .relative()
                     .flex()
                     .flex_col()
                     .gap_2()
                     .w(w)
                     .cursor_pointer()
+                    .group("card")
                     .on_click(move |_, window, cx| navigate(Route::LocalPlaylist(id), window, cx))
+                    .child(hover_backdrop(cx))
                     .child(playlist_thumb(pl.thumbnail.clone(), Some(tf!("{0} videos", pl.count)), w, w * (9. / 16.), cx))
                     .child(
                         div()
@@ -795,7 +800,7 @@ impl Render for LibraryPage {
                                     .child(section_title(translate("History"), cx))
                                     .child(pill("lib-hist", None, "View all", cx).on_click(|_, window, cx| navigate(Route::History, window, cx))),
                             )
-                            .child(div().flex().gap_4().overflow_hidden().children(history.iter().take(6).map(|v| video_card(v, hw, true, cx)))),
+                            .child(div().flex().gap_4().p_2().m(px(-8.)).overflow_hidden().children(history.iter().take(6).map(|v| video_card(v, hw, true, cx)))),
                     )
                 })
                 .when_some(self.yt.as_ref().map(|l| match l {

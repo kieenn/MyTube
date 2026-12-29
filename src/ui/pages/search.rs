@@ -352,7 +352,7 @@ impl Render for SearchPage {
                             .border_b_1()
                             .border_color(p.border)
                             .child(div().flex().items_center().gap_2().child(icon("zap").text_color(p.accent)).child(section_title("Shorts", cx)))
-                            .child(div().flex().gap_4().overflow_hidden().children(
+                            .child(div().flex().gap_4().p_2().m(px(-8.)).overflow_hidden().children(
                                 indices.iter().filter_map(|&index| items[index].as_video()).map(|video| shorts_card(video, px(190.), cx)),
                             ))
                             .into_any_element(),

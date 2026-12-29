@@ -260,7 +260,7 @@ fn render_feed_row(row: &FeedRow, items: &[Item], card_width: Pixels, cx: &mut A
                 .gap_4()
                 .pb(*gap)
                 .child(div().flex().items_center().gap_2().child(icon("zap").text_color(p.accent)).child(section_title("Shorts", cx)))
-                .child(div().flex().gap_4().overflow_hidden().children(
+                .child(div().flex().gap_4().p_2().m(px(-8.)).overflow_hidden().children(
                     indices.iter().filter_map(|&index| items[index].as_video()).map(|video| shorts_card(video, px(200.), cx)),
                 ))
                 .into_any_element()

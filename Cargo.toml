@@ -2,8 +2,12 @@
 name = "streamtube"
 version = "1.2.0"
 edition = "2024"
-description = "A YouTube desktop client in Rust + GPUI with SponsorBlock, DeArrow, RYD, local subscriptions & more"
+description = "MyTube — Personal YouTube desktop client in Rust + GPUI"
 license = "MIT"
+
+[[bin]]
+name = "mytube"
+path = "src/main.rs"
 
 [dependencies]
 gpui-kit = "0.10"

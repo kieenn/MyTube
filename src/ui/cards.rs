@@ -230,7 +230,80 @@ pub fn video_menu_items(v: &VideoItem) -> Vec<MenuItem> {
     video_menu_items_with(v, true)
 }
 
-fn video_menu_items_with(v: &VideoItem, save_to_watch_later: bool) -> Vec<MenuItem> {
+fn save_to_watch_later(v: &VideoItem, cx: &mut App) {
+    if crate::incognito::active() {
+        toast(cx, t("Turn off Incognito to save videos to playlists"));
+        return;
+    }
+    let local = store::playlists().into_iter().find(|p| p.protected && p.name == "Watch later");
+    if let Some(wl) = &local {
+        store::playlist_add(wl.id, v);
+    }
+    if let Some(session) = crate::api::auth::session_identity() {
+        let id = v.id.clone();
+        let saved_locally = local.is_some();
+        cx.spawn(async move |cx| {
+            let result = blocking(move || crate::api::auth::set_account_playlist_saved(&session, "WL", &id, true)).await;
+            let _ = cx.update(|cx| match result {
+                Ok(()) => toast(cx, t("Saved to Watch later")),
+                Err(_) if saved_locally => toast(cx, t("Saved locally. Couldn't save to YouTube Watch later")),
+                Err(_) => toast(cx, t("Couldn't save to that YouTube playlist")),
+            });
+        })
+        .detach();
+    } else if local.is_some() {
+        toast(cx, t("Saved to Watch later"));
+    }
+}
+
+/// Top-right quick hover buttons (Watch later + Add to queue), like YouTube desktop.
+fn quick_action_buttons(prefix: &str, v: &VideoItem, offset_for_hide: bool, cx: &App) -> Div {
+    let v_wl = v.clone();
+    let v_q = v.clone();
+    let top_px = if offset_for_hide { px(38.) } else { px(8.) };
+    let action_btn = |id: SharedString, icon_name: &'static str, tip: &'static str| {
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .justify_center()
+            .size(px(28.))
+            .rounded_md()
+            .cursor_pointer()
+            .bg(hsla(0., 0., 0., 0.78))
+            .border_1()
+            .border_color(hsla(0., 0., 1., 0.12))
+            .hover(|s| s.bg(hsla(0., 0., 0., 0.95)).border_color(hsla(0., 0., 1., 0.28)))
+            .tooltip(move |window, cx| Tooltip::new(t(tip)).build(window, cx))
+            .child(icon(icon_name).size_4().text_color(white()))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+    };
+    let _ = cx;
+    div()
+        .absolute()
+        .top(top_px)
+        .right(px(8.))
+        .flex()
+        .flex_col()
+        .gap_1()
+        .invisible()
+        .group_hover("card", |s| s.visible())
+        .child(
+            action_btn(SharedString::from(format!("{prefix}-wl-{}", v.id)), "clock", "Save to Watch later").on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                save_to_watch_later(&v_wl, cx);
+            }),
+        )
+        .child(
+            action_btn(SharedString::from(format!("{prefix}-q-{}", v.id)), "list-plus", "Add to queue").on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                crate::player::controller::enqueue(v_q.clone(), cx);
+                toast(cx, t("Added to queue"));
+            }),
+        )
+}
+
+fn video_menu_items_with(v: &VideoItem, save_to_watch_later_item: bool) -> Vec<MenuItem> {
     // youtube.com's items in its order, then the app's own
     let mut items = Vec::new();
     let mut extras = Vec::new();
@@ -246,30 +319,9 @@ fn video_menu_items_with(v: &VideoItem, save_to_watch_later: bool) -> Vec<MenuIt
         toast(cx, t("Added to queue"));
     }));
     let v2 = v.clone();
-    if save_to_watch_later {
+    if save_to_watch_later_item {
         items.push(MenuItem::new("clock", t("Save to Watch later"), move |_, cx| {
-            if crate::incognito::active() {
-                toast(cx, t("Turn off Incognito to save videos to playlists"));
-                return;
-            }
-            let local = store::playlists().into_iter().find(|p| p.protected && p.name == "Watch later");
-            if let Some(wl) = &local {
-                store::playlist_add(wl.id, &v2);
-            }
-            if let Some(session) = crate::api::auth::session_identity() {
-                let id = v2.id.clone();
-                let saved_locally = local.is_some();
-                cx.spawn(async move |cx| {
-                    let result = blocking(move || crate::api::auth::set_account_playlist_saved(&session, "WL", &id, true)).await;
-                    let _ = cx.update(|cx| match result {
-                        Ok(()) => toast(cx, t("Saved to Watch later")),
-                        Err(_) if saved_locally => toast(cx, t("Saved locally. Couldn't save to YouTube Watch later")),
-                        Err(_) => toast(cx, t("Couldn't save to that YouTube playlist")),
-                    });
-                }).detach();
-            } else if local.is_some() {
-                toast(cx, t("Saved to Watch later"));
-            }
+            save_to_watch_later(&v2, cx);
         }));
     }
     let v3 = v.clone();
@@ -466,19 +518,25 @@ fn selected_text_item(window: &mut Window, cx: &mut App) -> Vec<MenuItem> {
     })]
 }
 
-/// The lighter rounded background that appears behind a card under the pointer. It
-/// reaches past the card's edges so the thumbnail isn't flush with it, as on YouTube.
-fn hover_backdrop(cx: &App) -> impl IntoElement {
+/// The subtle rounded glass-like background that appears behind a card under the pointer.
+/// It reaches past the card's edges so the thumbnail isn't flush with it, as on YouTube.
+pub fn hover_backdrop(cx: &App) -> impl IntoElement {
     let p = pal(cx);
+    let (bg, border) = if p.dark {
+        (hsla(0., 0., 1., 0.065), hsla(0., 0., 1., 0.08))
+    } else {
+        (hsla(0., 0., 0., 0.045), hsla(0., 0., 0., 0.07))
+    };
     div()
-        .id("card-hover")
         .absolute()
         .top(px(-8.))
         .bottom(px(-8.))
         .left(px(-8.))
         .right(px(-8.))
         .rounded_xl()
-        .bg(p.surface)
+        .bg(bg)
+        .border_1()
+        .border_color(border)
         .invisible()
         .group_hover("card", |s| s.visible())
 }
@@ -595,7 +653,7 @@ pub fn video_card(v: &VideoItem, width: Pixels, show_channel: bool, cx: &mut App
             navigate(route.clone(), window, cx)
         })
         .child(hover_backdrop(cx))
-        .child(thumbnail(v, thumb, width, h, px(12.), cx))
+        .child(thumbnail(v, thumb, width, h, px(12.), cx).child(quick_action_buttons("vc", v, s.hide_button_on_cards, cx)))
         .when(s.hide_button_on_cards, |d| d.child(hide_button(SharedString::from(format!("vh-{}", v.id)), v, cx)))
         .child(
             div()
@@ -748,7 +806,7 @@ pub fn video_row(v: &VideoItem, thumb_w: Pixels, cx: &mut App) -> AnyElement {
             navigate(route.clone(), window, cx)
         })
         .child(hover_backdrop(cx))
-        .child(thumbnail(v, thumb, thumb_w, thumb_w * (9. / 16.), px(12.), cx))
+        .child(thumbnail(v, thumb, thumb_w, thumb_w * (9. / 16.), px(12.), cx).child(quick_action_buttons("vr", v, false, cx)))
         .child(
             div()
                 .flex()
@@ -934,6 +992,7 @@ pub fn channel_row(c: &ChannelItem, thumb_w: Pixels, cx: &mut App) -> AnyElement
     let c3 = c.clone();
     div()
         .id(SharedString::from(format!("ch-{}", c.id)))
+        .relative()
         .flex()
         .items_center()
         .gap_4()
@@ -948,6 +1007,7 @@ pub fn channel_row(c: &ChannelItem, thumb_w: Pixels, cx: &mut App) -> AnyElement
             }
             navigate(Route::Channel(id.clone()), window, cx)
         })
+        .child(hover_backdrop(cx))
         .child(div().w(thumb_w).flex_none().flex().justify_center().child(avatar(c.avatar.as_deref(), px(136.).min(thumb_w), &c.name, cx)))
         .child(
             div()
@@ -1110,6 +1170,7 @@ pub fn channel_card(c: &ChannelItem, width: Pixels, cx: &mut App) -> AnyElement 
             }
             navigate(Route::Channel(id.clone()), window, cx)
         })
+        .child(hover_backdrop(cx))
         .child(avatar(c.avatar.as_deref(), px(104.), &c.name, cx))
         .child(div().text_base().text_color(p.text).text_center().text_ellipsis().line_clamp(1).child(gpui_kit::base::SelectableText::new(SharedString::from(format!("ccn-{}", c.id)), c.name.clone())))
         .when_some(c.subscribers_text.clone().filter(|_| !store::settings_snapshot().hide_subscriber_counts), |d, s| d.child(div().text_xs().text_color(p.text2).child(s)))
@@ -1131,17 +1192,20 @@ pub fn playlist_card(pl: &PlaylistItem, width: Pixels, cx: &mut App) -> AnyEleme
     let h = width * (9. / 16.);
     div()
         .id(SharedString::from(format!("pc-{}", pl.id)))
+        .relative()
         .flex()
         .flex_col()
         .w(width)
         .gap_3()
         .cursor_pointer()
+        .group("card")
         .on_click(move |_, window, cx| {
             if has_text_selection(window, cx) {
                 return;
             }
             navigate(Route::Playlist(id.clone()), window, cx)
         })
+        .child(hover_backdrop(cx))
         .child(playlist_thumb(pl.thumbnail.clone(), pl.video_count_text.clone(), width, h, cx))
         .child(
             div()
@@ -1166,6 +1230,8 @@ pub fn playlist_thumb(thumb: Option<String>, count: Option<String>, w: Pixels, h
     let p = pal(cx);
     let scale = thumbnail_corner_scale();
     let radius = rems(0.75 * scale);
+    let stack_bg = if p.dark { hsla(0., 0., 1., 0.14) } else { hsla(0., 0., 0., 0.14) };
+    let stack_hover = if p.dark { hsla(0., 0., 1., 0.24) } else { hsla(0., 0., 0., 0.24) };
     div()
         .relative()
         .w(w)
@@ -1174,12 +1240,13 @@ pub fn playlist_thumb(thumb: Option<String>, count: Option<String>, w: Pixels, h
         .child(
             div()
                 .absolute()
-                .top_0()
+                .top(px(2.))
                 .left(px(12.))
                 .right(px(12.))
-                .h_4()
-                .rounded_t(rems(0.5 * scale))
-                .bg(p.hover),
+                .h(px(6.))
+                .rounded_t(rems(0.45 * scale))
+                .bg(stack_bg)
+                .group_hover("card", move |s| s.bg(stack_hover)),
         )
         .child(
             div()
@@ -1189,6 +1256,24 @@ pub fn playlist_thumb(thumb: Option<String>, count: Option<String>, w: Pixels, h
                 .overflow_hidden()
                 .bg(p.surface)
                 .when_some(thumb, |d, t| d.child(img(SharedString::from(t)).lazy().size_full().rounded(radius).object_fit(ObjectFit::Cover)))
+                .child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded(radius)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .gap_1()
+                        .bg(hsla(0., 0., 0., 0.58))
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(white())
+                        .invisible()
+                        .group_hover("card", |s| s.visible())
+                        .child(icon("play-fill").size_3p5().text_color(white()))
+                        .child(t("Play all")),
+                )
                 .child(
                     div()
                         .absolute()
@@ -1213,16 +1298,19 @@ pub fn playlist_row(pl: &PlaylistItem, thumb_w: Pixels, cx: &mut App) -> AnyElem
     let id = pl.id.clone();
     div()
         .id(SharedString::from(format!("pr-{}", pl.id)))
+        .relative()
         .flex()
         .gap_4()
         .w_full()
         .cursor_pointer()
+        .group("card")
         .on_click(move |_, window, cx| {
             if has_text_selection(window, cx) {
                 return;
             }
             navigate(Route::Playlist(id.clone()), window, cx)
         })
+        .child(hover_backdrop(cx))
         .child(playlist_thumb(pl.thumbnail.clone(), pl.video_count_text.clone(), thumb_w, thumb_w * (9. / 16.), cx))
         .child(
             div()

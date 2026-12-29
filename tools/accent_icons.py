@@ -1,100 +1,115 @@
-"""Generates the app icon in every accent colour.
+"""Generates the YouTube app icon (.ico and .png) for the window, taskbar, tray, and shortcuts.
 
     python tools/accent_icons.py
 
-Writes assets/accent/<rrggbb>.ico (Windows: window, taskbar, shortcuts) and
-assets/accent/<rrggbb>.png (Linux menu icon). The gradient
-math matches `accent_stops` in src/ui/mod.rs, so the in-app logo looks the same.
+Uses pure Python (no third-party dependencies) with 4x supersampled anti-aliasing.
+Writes assets/streamtube.ico, assets/logo.png, and assets/accent/<rrggbb>.{ico,png}.
 """
-import colorsys
+import math
 import os
-from PIL import Image, ImageDraw
+import struct
+import zlib
 
 ACCENTS = [0xFF0033, 0xF0307E, 0xAB47BC, 0x3EA6FF, 0x00BFA5, 0x2BA640, 0xFFA000]
-BRAND = 0xF0307E
-OUT = os.path.join(os.path.dirname(__file__), "..", "assets", "accent")
-S = 1024  # drawn large, scaled down for smooth edges
+ASSETS = os.path.join(os.path.dirname(__file__), "..", "assets")
+OUT = os.path.join(ASSETS, "accent")
+ICO_SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]
 
 
-def rgb(c):
-    return ((c >> 16) & 255, (c >> 8) & 255, c & 255)
+def inside_rounded_rect(x, y, x0, y0, x1, y1, r):
+    if x < x0 or x > x1 or y < y0 or y > y1:
+        return False
+    cx = max(x0 + r, min(x, x1 - r))
+    cy = max(y0 + r, min(y, y1 - r))
+    dx, dy = x - cx, y - cy
+    return dx * dx + dy * dy <= r * r
 
 
-def hsl_shift(c, dh, sk, lk):
-    r, g, b = (x / 255 for x in rgb(c))
-    h, l, s = colorsys.rgb_to_hls(r, g, b)
-    h = (h + dh / 360.0) % 1.0
-    s = max(0.0, min(1.0, s * sk))
-    l = max(0.0, min(1.0, l * lk))
-    r, g, b = colorsys.hls_to_rgb(h, l, s)
-    return (round(r * 255), round(g * 255), round(b * 255))
+def inside_triangle(x, y, ax, ay, bx, by, cx, cy):
+    d1 = (x - bx) * (ay - by) - (ax - bx) * (y - by)
+    d2 = (x - cx) * (by - cy) - (bx - cx) * (y - cy)
+    d3 = (x - ax) * (cy - ay) - (cx - ax) * (y - ay)
+    has_neg = (d1 < 0) or (d2 < 0) or (d3 < 0)
+    has_pos = (d1 > 0) or (d2 > 0) or (d3 > 0)
+    return not (has_neg and has_pos)
 
 
-def stops(accent):
-    if accent == BRAND:
-        return [rgb(0xFF5A5F), rgb(0xF0307E), rgb(0x7A3CF5)]
-    return [hsl_shift(accent, -12, 1.0, 1.18), rgb(accent), hsl_shift(accent, 32, 0.95, 0.72)]
+def render_png(size):
+    # 4x4 supersampling per pixel in normalized 0..64 space
+    ss = 4
+    inv_ss = 1.0 / ss
+    inv_n = 1.0 / (ss * ss)
+    scale = 64.0 / size
+    raw = bytearray()
+    for py in range(size):
+        raw.append(0)  # PNG filter type 0 (None)
+        for px in range(size):
+            r_sum = g_sum = b_sum = a_sum = 0.0
+            for sy in range(ss):
+                y = (py + (sy + 0.5) * inv_ss) * scale
+                for sx in range(ss):
+                    x = (px + (sx + 0.5) * inv_ss) * scale
+                    if inside_rounded_rect(x, y, 2.0, 11.0, 62.0, 53.0, 12.5):
+                        if inside_triangle(x, y, 26.0, 22.8, 42.5, 32.0, 26.0, 41.2):
+                            r_sum += 255.0
+                            g_sum += 255.0
+                            b_sum += 255.0
+                            a_sum += 255.0
+                        else:
+                            r_sum += 255.0
+                            g_sum += 0.0
+                            b_sum += 51.0
+                            a_sum += 255.0
+            a = a_sum * inv_n
+            if a > 0.0:
+                r = round(r_sum / (a_sum / 255.0))
+                g = round(g_sum / (a_sum / 255.0))
+                b = round(b_sum / (a_sum / 255.0))
+                raw.extend((min(255, r), min(255, g), min(255, b), min(255, round(a))))
+            else:
+                raw.extend((0, 0, 0, 0))
+
+    def chunk(tag, data):
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+
+    ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
+    idat = zlib.compress(bytes(raw), 9)
+    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", idat) + chunk(b"IEND", b"")
 
 
-def lerp(a, b, t):
-    return tuple(round(a[i] + (b[i] - a[i]) * t) for i in range(3))
-
-
-def gradient(st):
-    # diagonal gradient, top-left to bottom-right, through three stops
-    img = Image.new("RGB", (S, S))
-    px = img.load()
-    for y in range(S):
-        for x in range(S):
-            t = (x + y) / (2 * (S - 1))
-            px[x, y] = lerp(st[0], st[1], t * 2) if t < 0.5 else lerp(st[1], st[2], (t - 0.5) * 2)
-    return img
-
-
-def logo(accent):
-    k = S / 64
-    base = gradient(stops(accent))
-    mask = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([2 * k, 2 * k, 62 * k, 62 * k], radius=17 * k, fill=255)
-    out = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    out.paste(base, (0, 0), mask)
-    # gloss on the upper half
-    gloss = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-    gd = ImageDraw.Draw(gloss)
-    for y in range(int(2 * k), int(32 * k)):
-        a = int(255 * 0.28 * (1 - (y - 2 * k) / (30 * k)))
-        gd.line([(0, y), (S, y)], fill=(255, 255, 255, a))
-    gmask = Image.new("L", (S, S), 0)
-    ImageDraw.Draw(gmask).rounded_rectangle([2 * k, 2 * k, 62 * k, 62 * k], radius=17 * k, fill=255)
-    out.alpha_composite(Image.composite(gloss, Image.new("RGBA", (S, S), (0, 0, 0, 0)), gmask))
-    d = ImageDraw.Draw(out)
-    w = int(3.6 * k)
-    for (x1, x2, y, op) in [(11, 21, 24, 0.65), (8, 22, 32, 0.9), (11, 21, 40, 0.65)]:
-        layer = Image.new("RGBA", (S, S), (0, 0, 0, 0))
-        ld = ImageDraw.Draw(layer)
-        ld.line([(x1 * k, y * k), (x2 * k, y * k)], fill=(255, 255, 255, int(255 * op)), width=w)
-        r = w / 2
-        for cx in (x1 * k, x2 * k):
-            ld.ellipse([cx - r, y * k - r, cx + r, y * k + r], fill=(255, 255, 255, int(255 * op)))
-        out.alpha_composite(layer)
-    tri = [(29 * k, 19.5 * k), (48.5 * k, 32 * k), (29 * k, 44.5 * k)]
-    d.polygon(tri, fill=(255, 255, 255, 255))
-    d.line(tri + [tri[0]], fill=(255, 255, 255, 255), width=int(5 * k), joint="curve")
-    for (x, y) in tri:
-        r = 2.5 * k
-        d.ellipse([x - r, y - r, x + r, y + r], fill=(255, 255, 255, 255))
-    return out
+def build_ico(png_map):
+    entries = list(png_map.items())
+    header = struct.pack("<HHH", 0, 1, len(entries))
+    offset = 6 + 16 * len(entries)
+    dir_bytes = bytearray()
+    img_bytes = bytearray()
+    for sz, png in entries:
+        w = 0 if sz >= 256 else sz
+        h = 0 if sz >= 256 else sz
+        dir_bytes.extend(struct.pack("<BBBBHHII", w, h, 0, 0, 1, 32, len(png), offset))
+        img_bytes.extend(png)
+        offset += len(png)
+    return header + bytes(dir_bytes) + bytes(img_bytes)
 
 
 def main():
     os.makedirs(OUT, exist_ok=True)
+    png_map = {sz: render_png(sz) for sz in ICO_SIZES}
+    ico_data = build_ico(png_map)
+    png_256 = png_map[256]
+
+    with open(os.path.join(ASSETS, "logo.png"), "wb") as f:
+        f.write(png_256)
+    with open(os.path.join(ASSETS, "streamtube.ico"), "wb") as f:
+        f.write(ico_data)
+    print("wrote assets/logo.png & assets/streamtube.ico")
+
     for a in ACCENTS:
-        img = logo(a)
         name = f"{a:06x}"
-        img.resize((256, 256), Image.LANCZOS).save(os.path.join(OUT, name + ".png"))
-        img.resize((256, 256), Image.LANCZOS).save(
-            os.path.join(OUT, name + ".ico"), sizes=[(16, 16), (20, 20), (24, 24), (32, 32), (40, 40), (48, 48), (64, 64), (128, 128), (256, 256)]
-        )
+        with open(os.path.join(OUT, name + ".png"), "wb") as f:
+            f.write(png_256)
+        with open(os.path.join(OUT, name + ".ico"), "wb") as f:
+            f.write(ico_data)
         print("wrote", name)
 
 

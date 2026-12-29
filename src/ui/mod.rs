@@ -471,24 +471,21 @@ pub fn copy_text_to_clipboard(text: String, cx: &mut App) {
     toast(cx, crate::i18n::t("Copied to clipboard"));
 }
 
-/// The Stream Tube app logo.
-/// The logo, in the current accent colour.
+/// The MyTube app logo icon.
 pub fn logo(size: Pixels) -> Img {
-    let accent = app_icon::icon_accent(crate::store::settings_snapshot().accent);
-    img(SharedString::from(format!("brand/logo-{accent:06x}.svg"))).size(size).flex_none()
+    img(SharedString::from("brand/logo.svg")).size(size).flex_none()
 }
 
-/// "Stream Tube" wordmark next to the logo.
-pub fn wordmark(cx: &App) -> Div {
+/// MyTube wordmark next to the minimalist red Play icon.
+pub fn brand_wordmark(cx: &App) -> Div {
     let p = pal(cx);
     div()
         .flex()
         .items_baseline()
-        .gap(px(5.))
         .text_lg()
         .font_weight(FontWeight::BOLD)
-        .child(div().text_color(p.text).child("Stream"))
-        .child(div().text_color(p.accent).child("Tube"))
+        .text_color(p.text)
+        .child("MyTube")
 }
 
 #[cfg(test)]

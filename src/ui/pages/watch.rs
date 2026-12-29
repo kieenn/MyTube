@@ -2172,13 +2172,17 @@ impl WatchPage {
                 Item::Video(v) => col = col.child(compact_row(v, thumb_size, false, None, Vec::new(), cx)),
                 Item::Playlist(pl) => {
                     let id = pl.id.clone();
+                    let row_hover = if p.dark { hsla(0., 0., 1., 0.065) } else { hsla(0., 0., 0., 0.045) };
                     col = col.child(
                         div()
                             .id(SharedString::from(format!("rp-{}", pl.id)))
                             .flex()
                             .gap_2()
                             .p_1()
+                            .rounded_lg()
                             .cursor_pointer()
+                            .group("card")
+                            .hover(move |s| s.bg(row_hover))
                             .on_click(move |_, window, cx| navigate(Route::Playlist(id.clone()), window, cx))
                             .child(playlist_thumb(pl.thumbnail.clone(), pl.video_count_text.clone(), thumb_size.width, thumb_size.height, cx).flex_none())
                             .child(
@@ -2203,7 +2207,7 @@ impl WatchPage {
                     .gap_2()
                     .py_2()
                     .child(div().flex().items_center().gap_2().child(icon("zap").text_color(p.accent)).child(div().font_weight(FontWeight::SEMIBOLD).child("Shorts")))
-                    .child(div().flex().gap_2().overflow_hidden().children(shorts.iter().take(3).map(|v| shorts_card(v, px(126.), cx)))),
+                    .child(div().flex().gap_2().p_2().m(px(-8.)).overflow_hidden().children(shorts.iter().take(3).map(|v| shorts_card(v, px(126.), cx)))),
             );
         }
         if self.related_more_loading {

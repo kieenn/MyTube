@@ -2534,7 +2534,7 @@ impl AppView {
         self.forward.clear();
         // a new page starts a new run of background tabs
         self.bg_opened = (0, 0);
-        window.set_window_title(&format!("{} - Stream Tube", self.route.title()));
+        window.set_window_title(&format!("{} - MyTube", self.route.title()));
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -2663,7 +2663,7 @@ impl AppView {
             let new_route = self.route.clone();
             self.stop_on_leave(&old_route, &new_route, cx);
         }
-        window.set_window_title(&format!("{} - Stream Tube", self.route.title()));
+        window.set_window_title(&format!("{} - MyTube", self.route.title()));
         window.focus(&self.focus, cx);
         cx.notify();
     }
@@ -2991,7 +2991,7 @@ impl AppView {
                     self.page = build_page(&self.route.clone(), window, cx);
                 }
             }
-            window.set_window_title(&format!("{} - Stream Tube", self.route.title()));
+            window.set_window_title(&format!("{} - MyTube", self.route.title()));
             cx.notify();
         }
     }
@@ -3019,7 +3019,7 @@ impl AppView {
                     self.page = build_page(&self.route.clone(), window, cx);
                 }
             }
-            window.set_window_title(&format!("{} - Stream Tube", self.route.title()));
+            window.set_window_title(&format!("{} - MyTube", self.route.title()));
             cx.notify();
         }
     }
@@ -3764,68 +3764,92 @@ impl AppView {
         let rem = window.rem_size();
         let roomy = width >= rem * 62.5;
         let wide = width >= rem * 56.;
+        let search_focused = self.search.read(cx).focus_handle(cx).is_focused(window);
+        let search_empty = self.search.read(cx).value().is_empty();
+        let queue_len = player(cx).read(cx).queue.len();
         let bar = div()
             .id("topbar")
             .flex()
             .flex_none()
             .items_center()
             .h(rems(3.5))
-            .pl_4()
+            .pl_3()
             .bg(p.bg)
+            .border_b_1()
+            .border_color(p.border.opacity(0.45))
             .child(
                 div()
                     .flex()
+                    .flex_none()
                     .items_center()
-                    .gap_2()
-                    .child(icon_button("menu", "menu", cx).on_click(cx.listener(|this, _, window, cx| {
-                        if this.menu_is_drawer(window) {
-                            this.drawer_open ^= true;
-                        } else {
-                            let ui = cx.global_mut::<UiState>();
-                            ui.sidebar_open ^= true;
-                            store::kv_set("sidebar_open", &ui.sidebar_open.to_string());
-                        }
-                        cx.refresh_windows();
-                    })))
+                    .gap_1()
                     .child(
-                        icon_button("back", "arrow-left", cx)
-                            .when(!can_back, |d| d.opacity(0.35))
-                            .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
+                        icon_button("menu", "menu", cx)
+                            .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Menu")).build(window, cx))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if this.menu_is_drawer(window) {
+                                    this.drawer_open ^= true;
+                                } else {
+                                    let ui = cx.global_mut::<UiState>();
+                                    ui.sidebar_open ^= true;
+                                    store::kv_set("sidebar_open", &ui.sidebar_open.to_string());
+                                }
+                                cx.refresh_windows();
+                            })),
                     )
-                    .child(
-                        icon_button("forward", "arrow-right", cx)
-                            .when(!can_forward, |d| d.opacity(0.35))
-                            .on_click(cx.listener(|this, _, window, cx| this.forward(window, cx))),
-                    )
-                    .when(roomy, |d| d.child(icon_button("refresh", "rotate-cw", cx).on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx)))))
-                    // like a browser's home button, after reload: back to the home page
-                    .child(
-                        icon_button("home", "house", cx)
-                            .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Home")).build(window, cx))
-                            .on_click(|_, window, cx| navigate(Route::Home, window, cx)),
-                    )
-                    .when(roomy, |d| {
-                        d.child(
-                                icon_button("new-tab", "plus", cx)
-                                    .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx))),
-                            )
-                    })
                     .child(
                         div()
                             .id("logo")
                             .flex()
                             .items_center()
-                            .gap_1()
-                            .ml_2()
+                            .gap_1p5()
+                            .px_2()
+                            .py_1()
+                            .rounded_lg()
                             .cursor_pointer()
+                            .hover(move |s| s.bg(p.surface))
+                            .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Home")).build(window, cx))
                             .on_click(Self::open_route_click(Route::Home, cx))
                             .on_aux_click(Self::middle_click_new_tab(Route::Home, cx))
                             .child(crate::ui::logo(px(28.)))
-                            .when(wide, |d| d.child(crate::ui::wordmark(cx))),
+                            .when(wide, |d| d.child(crate::ui::brand_wordmark(cx))),
+                    )
+                    .child(div().w(px(1.)).h_5().mx_1().bg(p.border))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_0p5()
+                            .child(
+                                icon_button("back", "arrow-left", cx)
+                                    .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Back")).build(window, cx))
+                                    .when(!can_back, |d| d.opacity(0.35))
+                                    .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
+                            )
+                            .child(
+                                icon_button("forward", "arrow-right", cx)
+                                    .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Forward")).build(window, cx))
+                                    .when(!can_forward, |d| d.opacity(0.35))
+                                    .on_click(cx.listener(|this, _, window, cx| this.forward(window, cx))),
+                            )
+                            .when(roomy, |d| {
+                                d.child(
+                                    icon_button("refresh", "rotate-cw", cx)
+                                        .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Refresh")).build(window, cx))
+                                        .on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))),
+                                )
+                            })
+                            .when(roomy, |d| {
+                                d.child(
+                                    icon_button("new-tab", "plus", cx)
+                                        .tooltip(|window, cx| component::tooltip::Tooltip::new(t("New tab")).build(window, cx))
+                                        .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx))),
+                                )
+                            }),
                     ),
             )
             // Native caption hit testing must leave the controls clickable.
-            .child(drag_gap("drag-l").flex_1().min_w(px(8.)))
+            .child(drag_gap("drag-l").flex_1().min_w(px(12.)))
             .child(
                 div()
                     .relative()
@@ -3833,8 +3857,8 @@ impl AppView {
                     .items_center()
                     // YouTube-width search box that gives way on narrow windows
                     .flex_shrink(1.)
-                    .min_w(px(160.))
-                    .w(px(640.))
+                    .min_w(px(180.))
+                    .w(px(580.))
                     .child(
                         div()
                             .flex()
@@ -3842,14 +3866,31 @@ impl AppView {
                             .h_10()
                             .items_center()
                             .pl_4()
+                            .pr_2()
                             .rounded_l_full()
                             .border_1()
-                            .border_color(p.border)
+                            .border_color(if search_focused { p.link } else { p.border })
                             .bg(if p.dark { rgb(0x121212).into() } else { p.bg })
                             // a long query scrolls inside the box instead of widening it (#574)
                             .min_w_0()
                             .overflow_hidden()
-                            .child(Input::new(&self.search).appearance(false).cleanable(true)),
+                            .when(search_focused, |d| d.child(icon("search").size_4().mr_2().text_color(p.text2)))
+                            .child(div().flex_1().min_w_0().child(Input::new(&self.search).appearance(false).cleanable(true)))
+                            .when(!search_focused && search_empty && wide, |d| {
+                                d.child(
+                                    div()
+                                        .flex_none()
+                                        .px_1p5()
+                                        .py_0p5()
+                                        .rounded_md()
+                                        .bg(p.chip)
+                                        .border_1()
+                                        .border_color(p.border)
+                                        .text_xs()
+                                        .text_color(p.text3)
+                                        .child("Ctrl+K"),
+                                )
+                            }),
                     )
                     .child(
                         div()
@@ -3866,6 +3907,7 @@ impl AppView {
                             .bg(p.chip)
                             .cursor_pointer()
                             .hover(move |s| s.bg(p.hover))
+                            .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Search")).build(window, cx))
                             .child(icon("search").text_color(p.text))
                             .on_click(cx.listener(|this, _, window, cx| {
                                 let q = this.search.read(cx).value().to_string();
@@ -3930,17 +3972,86 @@ impl AppView {
                         )
                     }),
             )
-            .child(drag_gap("drag-r").flex_1().min_w(px(8.)))
+            .child(drag_gap("drag-r").flex_1().min_w(px(12.)))
             .child(
                 div()
                     .flex()
                     .flex_none()
                     .items_center()
                     .gap_1()
+                    .when(queue_len > 0, |d| {
+                        d.child(
+                            div()
+                                .id("topbar-queue")
+                                .flex()
+                                .flex_none()
+                                .items_center()
+                                .gap_1p5()
+                                .h_9()
+                                .px_2p5()
+                                .rounded_full()
+                                .bg(p.chip)
+                                .border_1()
+                                .border_color(p.border)
+                                .cursor_pointer()
+                                .hover(move |s| s.bg(p.hover))
+                                .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Queue")).build(window, cx))
+                                .child(icon("list-video").size_4().text_color(p.text))
+                                .child(div().text_xs().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(queue_len.to_string()))
+                                .on_click(|ev, window, cx| {
+                                    let pl = player(cx);
+                                    let (queue, pos) = {
+                                        let r = pl.read(cx);
+                                        (r.queue.clone(), r.queue_pos)
+                                    };
+                                    let mut items: Vec<MenuItem> = queue
+                                        .into_iter()
+                                        .enumerate()
+                                        .take(12)
+                                        .map(|(i, v)| {
+                                            let is_cur = pos == Some(i);
+                                            let label = if is_cur { format!("▶ {}", v.title) } else { v.title.clone() };
+                                            MenuItem::new(if is_cur { "play-fill" } else { "film" }, label, move |window, cx| {
+                                                let p = player(cx);
+                                                p.update(cx, |p, cx| p.play_queue_index(i, cx));
+                                                navigate(Route::Watch { id: v.id.clone(), playlist: None, start: None }, window, cx);
+                                            })
+                                        })
+                                        .collect();
+                                    items.push(
+                                        MenuItem::new("trash-2", t("Clear queue"), |_, cx| {
+                                            player(cx).update(cx, |p, cx| p.clear_queue(cx));
+                                            toast(cx, t("Queue cleared"));
+                                            cx.refresh_windows();
+                                        })
+                                        .divider(true),
+                                    );
+                                    open_menu(ev.position(), items, window, cx);
+                                }),
+                        )
+                    })
                     .child(self.render_dl_button(cx))
-                    .child(icon_button("settings", "settings", cx).on_click(cx.listener(|this, _, window, cx| this.go(Route::Settings, window, cx))))
+                    .when(roomy, |d| {
+                        d.child(
+                            icon_button("theme-toggle", if p.dark { "sun" } else { "moon" }, cx)
+                                .tooltip(move |window, cx| {
+                                    component::tooltip::Tooltip::new(t(if p.dark { "Light theme" } else { "Dark theme" })).build(window, cx)
+                                })
+                                .on_click(move |_, window, cx| {
+                                    let next = if p.dark { "light" } else { "dark" };
+                                    store::update_settings(|s| s.theme = next.into());
+                                    crate::ui::apply_theme(Some(window), cx);
+                                    cx.refresh_windows();
+                                }),
+                        )
+                    })
+                    .child(
+                        icon_button("settings", "settings", cx)
+                            .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Settings")).build(window, cx))
+                            .on_click(cx.listener(|this, _, window, cx| this.go(Route::Settings, window, cx))),
+                    )
                     .child(self.account_button(!wide, cx))
-                    .child(drag_gap("drag-c").w_3())
+                    .child(div().w(px(1.)).h_5().ml_2().mr_1().bg(p.border))
                     .child(window_controls(maximized, cx)),
             );
         // On narrow windows the drag gaps shrink to a few pixels, so the controls
@@ -4589,7 +4700,7 @@ impl AppView {
                     .child(icon("sparkles").size_3p5().text_color(white()))
                     .child(t("New version")),
             )
-            .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(white()).child(format!("Stream Tube {version}")))
+            .child(div().text_3xl().font_weight(FontWeight::BOLD).text_color(white()).child(format!("MyTube {version}")))
             .child(div().text_sm().text_color(hsla(0., 0., 1., 0.85)).child(meta.join(", ")));
 
         let mut body = div().flex().flex_col().gap_4().p_6();
@@ -5045,7 +5156,7 @@ impl Render for AppView {
         if std::mem::take(&mut self.rebuild_page) {
             crate::ui::slot::clear_slot(cx);
             self.page = build_page(&self.route, window, cx);
-            window.set_window_title(&format!("{} - Stream Tube", self.route.title()));
+            window.set_window_title(&format!("{} - MyTube", self.route.title()));
         } else if std::mem::take(&mut self.reload_page) {
             // account changed: feeds that depend on it are rebuilt (the watch page keeps playing)
             if matches!(self.route, Route::Home | Route::Subscriptions | Route::Channels) {
