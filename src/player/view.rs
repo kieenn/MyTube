@@ -277,6 +277,30 @@ fn fps_suffix(fps: f64) -> &'static str {
     }
 }
 
+/// Short YouTube resolution badge tag ("8K", "4K", "HD").
+fn quality_badge_tag(q: u32) -> Option<&'static str> {
+    match q {
+        4320.. => Some("8K"),
+        2160.. => Some("4K"),
+        720.. => Some("HD"),
+        _ => None,
+    }
+}
+
+/// Crisp YouTube-style red resolution badge ("4K", "HD", "8K").
+fn quality_badge_el(tag: &'static str) -> Div {
+    div()
+        .px(px(3.5))
+        .py(px(0.5))
+        .rounded(px(3.))
+        .bg(rgb(0xFF0033))
+        .text_size(px(9.))
+        .line_height(px(11.))
+        .font_weight(FontWeight::BOLD)
+        .text_color(white())
+        .child(tag)
+}
+
 /// Quality menu label: "1080p50 HD", "2160p60 4K", "4320p 8K".
 fn quality_label(q: u32, fps: f64) -> String {
     let badge = match q {
@@ -2610,12 +2634,28 @@ impl PlayerView {
                     cx.notify();
                 })))
             })
-            .child(ctl_btn("c-settings", "settings").when(self.menu.is_none(), |b| b.tooltip(|window, cx| component::tooltip::Tooltip::new(translate("Settings")).build(window, cx))).on_click(cx.listener(|this, _, _, cx| {
-                // a mouse-down here already closed an open menu (outside click); don't reopen it
-                let just_closed = this.menu_closed_at.elapsed() < std::time::Duration::from_millis(400);
-                this.menu = if this.menu.is_some() || just_closed { None } else { Some(Menu::Main) };
-                cx.notify();
-            })))
+            .child({
+                let cur_h = self.player.read(cx).current_height();
+                let badge = (!pl_audio_only).then(|| quality_badge_tag(cur_h)).flatten();
+                ctl_btn("c-settings", "settings")
+                    .relative()
+                    .when_some(badge, |b, tag| {
+                        b.child(
+                            div()
+                                .absolute()
+                                .top(px(5.))
+                                .right(px(3.))
+                                .child(quality_badge_el(tag)),
+                        )
+                    })
+                    .when(self.menu.is_none(), |b| b.tooltip(|window, cx| component::tooltip::Tooltip::new(translate("Settings")).build(window, cx)))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        // a mouse-down here already closed an open menu (outside click); don't reopen it
+                        let just_closed = this.menu_closed_at.elapsed() < std::time::Duration::from_millis(400);
+                        this.menu = if this.menu.is_some() || just_closed { None } else { Some(Menu::Main) };
+                        cx.notify();
+                    }))
+            })
             .when(!self.pip && !narrow, |d| {
                 d.child(ctl_btn("c-pip", "picture-in-picture").tooltip(control_tip("Miniplayer", "i")).on_click(|_, window, cx| {
                     if store::settings_snapshot().pip_always_on_top {
@@ -2856,13 +2896,16 @@ impl PlayerView {
             .id("player-menu")
             .absolute()
             .right_3()
-            .bottom(px(64.))
-            .w(px(300.))
-            .max_h(px(380.))
+            .bottom(px(56.))
+            .w(px(296.))
+            .max_h(px(400.))
             .overflow_y_scroll()
-            .py_2()
+            .py_1p5()
             .rounded_xl()
-            .bg(hsla(0., 0., 0.11, 0.92))
+            .bg(hsla(0., 0., 0.11, 0.94))
+            .border_1()
+            .border_color(hsla(0., 0., 1., 0.1))
+            .shadow_xl()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(|_, _, cx| cx.stop_propagation())
             // any press outside the menu closes it, anywhere in the window
@@ -2916,8 +2959,36 @@ impl PlayerView {
                     })
                     .child({
                         let ambient = store::settings_snapshot().ambient_mode;
-                        row("m-amb".into(), Some("sun"), translate("Ambient mode").into(), Some(translate(if ambient { "On" } else { "Off" }).into()), false)
-                            .on_click(cx.listener(|t, _, _, cx| { t.menu = Some(Menu::Ambient); cx.notify() }))
+                        div()
+                            .id("m-amb")
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .px_4()
+                            .h_10()
+                            .w_full()
+                            .cursor_pointer()
+                            .text_sm()
+                            .text_color(white())
+                            .hover(|s| s.bg(hsla(0., 0., 1., 0.1)))
+                            .child(div().w_5().child(icon("sun").size_5().text_color(white())))
+                            .child(div().flex_1().child(translate("Ambient mode").to_string()))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .w(px(34.))
+                                    .h(px(18.))
+                                    .px(px(2.))
+                                    .rounded_full()
+                                    .bg(if ambient { rgb(0xFF0033).into() } else { hsla(0., 0., 1., 0.28) })
+                                    .when(ambient, |d| d.justify_end())
+                                    .child(div().size(px(14.)).rounded_full().bg(white())),
+                            )
+                            .on_click(cx.listener(|_, _, _, cx| {
+                                store::update_settings(|s| s.ambient_mode ^= true);
+                                cx.refresh_windows();
+                            }))
                     })
                     .when(!pl.annotations.is_empty(), |d| {
                         let on = store::settings_snapshot().annotations;
@@ -2932,7 +3003,34 @@ impl PlayerView {
                     })
                     .child(row("m-c".into(), Some("captions"), translate("Subtitles/CC").into(), Some(caption), false).on_click(cx.listener(|t, _, _, cx| { t.menu = Some(Menu::Captions); cx.notify() })))
                     .child(row("m-s".into(), Some("gauge"), translate("Playback speed").into(), Some(speed_label(speed)), false).on_click(cx.listener(|t, _, _, cx| { t.menu = Some(Menu::Speed); cx.notify() })))
-                    .child(row("m-q".into(), Some("sliders-horizontal"), translate("Quality").into(), Some(q), false).on_click(cx.listener(|t, _, _, cx| { t.menu = Some(Menu::Quality); cx.notify() })));
+                    .child({
+                        let cur_h = pl.current_height();
+                        let q_badge = (!audio_only).then(|| quality_badge_tag(cur_h)).flatten();
+                        div()
+                            .id("m-q")
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .px_4()
+                            .h_10()
+                            .w_full()
+                            .cursor_pointer()
+                            .text_sm()
+                            .text_color(white())
+                            .hover(|s| s.bg(hsla(0., 0., 1., 0.1)))
+                            .child(div().w_5().child(icon("sliders-horizontal").size_5().text_color(white())))
+                            .child(div().flex_1().child(translate("Quality").to_string()))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .child(div().text_color(hsla(0., 0., 1., 0.75)).child(q))
+                                    .when_some(q_badge, |d, tag| d.child(quality_badge_el(tag))),
+                            )
+                            .child(icon("chevron-right").size_4().text_color(white()))
+                            .on_click(cx.listener(|t, _, _, cx| { t.menu = Some(Menu::Quality); cx.notify() }))
+                    });
             }
             Menu::Quality => {
                 let cur = pl.quality;
@@ -2941,8 +3039,32 @@ impl PlayerView {
                 let playing_fps = pl.current_fps();
                 panel = panel.child(header("Quality", Menu::Main, cx));
                 for (q, fps) in quals {
+                    let active = q == cur;
+                    let text = format!("{q}p{}", fps_suffix(fps));
+                    let tag = quality_badge_tag(q);
                     panel = panel.child(
-                        row(SharedString::from(format!("q-{q}")), None, quality_label(q, fps), None, q == cur)
+                        div()
+                            .id(SharedString::from(format!("q-{q}")))
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .px_4()
+                            .h_10()
+                            .w_full()
+                            .cursor_pointer()
+                            .text_sm()
+                            .text_color(white())
+                            .hover(|s| s.bg(hsla(0., 0., 1., 0.1)))
+                            .child(div().w_5().when(active, |d| d.child(icon("check").size_5().text_color(white()))))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_1p5()
+                                    .flex_1()
+                                    .child(text)
+                                    .when_some(tag, |d, t| d.child(quality_badge_el(t))),
+                            )
                             .on_click(cx.listener(move |t, _, _, cx| {
                                 t.menu = None;
                                 // set_quality keeps it as the default only when "Remember last quality" is on
@@ -2956,10 +3078,35 @@ impl PlayerView {
                 } else {
                     translate("Auto").to_string()
                 };
-                panel = panel.child(row("q-auto".into(), None, auto, None, cur == 0).on_click(cx.listener(|t, _, _, cx| {
-                    t.menu = None;
-                    t.player.update(cx, |p, cx| p.set_quality(0, cx));
-                })));
+                let auto_tag = (cur == 0 && playing > 0).then(|| quality_badge_tag(playing)).flatten();
+                panel = panel.child(
+                    div()
+                        .id("q-auto")
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .px_4()
+                        .h_10()
+                        .w_full()
+                        .cursor_pointer()
+                        .text_sm()
+                        .text_color(white())
+                        .hover(|s| s.bg(hsla(0., 0., 1., 0.1)))
+                        .child(div().w_5().when(cur == 0, |d| d.child(icon("check").size_5().text_color(white()))))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .flex_1()
+                                .child(auto)
+                                .when_some(auto_tag, |d, t| d.child(quality_badge_el(t))),
+                        )
+                        .on_click(cx.listener(|t, _, _, cx| {
+                            t.menu = None;
+                            t.player.update(cx, |p, cx| p.set_quality(0, cx));
+                        })),
+                );
             }
             Menu::Speed => {
                 let cur = pl.speed;
