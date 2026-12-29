@@ -2,7 +2,9 @@
 name = "streamtube"
 version = "1.2.0"
 edition = "2024"
-description = "MyTube — Personal YouTube desktop client in Rust + GPUI"
+authors = ["kieenn"]
+repository = "https://github.com/kieenn/MyTube"
+description = "MyTube — Fast, native YouTube desktop client in Rust + GPUI"
 license = "MIT"
 
 [[bin]]

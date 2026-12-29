@@ -1,23 +1,23 @@
-; Stream Tube installer (Inno Setup 6)
+; MyTube installer (Inno Setup 6)
 ; Build:  ISCC.exe /DAppVersion=1.2.0 installer\streamtube.iss
 ; Needs a release build in target\release and libmpv-2.dll in third_party\mpv.
 
 #ifndef AppVersion
   #define AppVersion "1.2.0"
 #endif
-#define AppName "Stream Tube"
-#define AppExe "streamtube.exe"
+#define AppName "MyTube"
+#define AppExe "mytube.exe"
 #define Root ".."
 
 [Setup]
-AppId={{6F1D7C1E-5B7A-4C1D-9A55-2E7A0C3B9F41}
+AppId={{9C2E4A1B-7F3D-4E8A-B102-8E5D3F6A2C90}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
-AppPublisher=Avaneesh Inamdar
-AppPublisherURL=https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop
-AppSupportURL=https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/issues
-AppUpdatesURL=https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases
+AppPublisher=kieenn
+AppPublisherURL=https://github.com/kieenn/MyTube
+AppSupportURL=https://github.com/kieenn/MyTube/issues
+AppUpdatesURL=https://github.com/kieenn/MyTube/releases
 ; per-user install: no admin prompt, and the in-app updater can replace files
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\{#AppName}
@@ -25,7 +25,7 @@ DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 OutputDir={#Root}\dist
-OutputBaseFilename=StreamTube-{#AppVersion}-setup
+OutputBaseFilename=MyTube-{#AppVersion}-setup
 SetupIconFile={#Root}\assets\streamtube.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
@@ -51,8 +51,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Source: "{#Root}\target\release\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#Root}\third_party\mpv\libmpv-2.dll"; DestDir: "{app}"; Flags: ignoreversion
 ; Khronos Vulkan loader, used only when Windows has no vulkan-1.dll (see src/player/mpv.rs)
-Source: "{#Root}\third_party\vulkan\vulkan-1.dll"; DestDir: "{app}\vulkan"; Flags: ignoreversion
-Source: "{#Root}\third_party\vulkan\LICENSE.txt"; DestDir: "{app}\vulkan"; Flags: ignoreversion
+Source: "{#Root}\third_party\vulkan\vulkan-1.dll"; DestDir: "{app}\vulkan"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "{#Root}\third_party\vulkan\LICENSE.txt"; DestDir: "{app}\vulkan"; Flags: ignoreversion skipifsourcedoesntexist
 Source: "{#Root}\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "{#Root}\README.md"; DestDir: "{app}"; Flags: ignoreversion; Check: IsPortableUpdate
 
@@ -63,7 +63,7 @@ Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopico
 
 [Registry]
 ; streamtube:// links (used by the browser userscript) open the app
-Root: HKCU; Subkey: "Software\Classes\streamtube"; ValueType: string; ValueName: ""; ValueData: "URL:Stream Tube"; Flags: uninsdeletekey; Check: not IsPortableUpdate
+Root: HKCU; Subkey: "Software\Classes\streamtube"; ValueType: string; ValueName: ""; ValueData: "URL:MyTube"; Flags: uninsdeletekey; Check: not IsPortableUpdate
 Root: HKCU; Subkey: "Software\Classes\streamtube"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Check: not IsPortableUpdate
 Root: HKCU; Subkey: "Software\Classes\streamtube\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"; Check: not IsPortableUpdate
 Root: HKCU; Subkey: "Software\Classes\streamtube\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Check: not IsPortableUpdate
@@ -94,5 +94,5 @@ begin
      not FileExists(AppDir + '{#AppExe}') or
      not FileExists(AppDir + 'libmpv-2.dll') or
      (not FileExists(AppDir + 'streamtube.portable') and not FileExists(AppDir + 'README.md')) then
-    Result := 'Select the folder containing your extracted Stream Tube portable copy.';
+    Result := 'Select the folder containing your extracted MyTube portable copy.';
 end;
