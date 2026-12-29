@@ -1,20 +1,20 @@
 ; MyTube installer (Inno Setup 6)
-; Build:  ISCC.exe /DAppVersion=1.2.0 installer\streamtube.iss
+; Build:  ISCC.exe /DAppVersion=1.0.0 installer\streamtube.iss
 ; Needs a release build in target\release and libmpv-2.dll in third_party\mpv.
 
 #ifndef AppVersion
-  #define AppVersion "1.2.0"
+  #define AppVersion "1.0.0"
 #endif
 #define AppName "MyTube"
 #define AppExe "mytube.exe"
 #define Root ".."
 
 [Setup]
-AppId={{9C2E4A1B-7F3D-4E8A-B102-8E5D3F6A2C90}
+AppId={{B4A9E2F1-7C3D-4E8B-9F12-6A8C5D4E3B21}}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
-AppPublisher=kieenn
+AppPublisher=Mai Nguyen Trung Kien
 AppPublisherURL=https://github.com/kieenn/MyTube
 AppSupportURL=https://github.com/kieenn/MyTube/issues
 AppUpdatesURL=https://github.com/kieenn/MyTube/releases
@@ -62,7 +62,7 @@ Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"; Check: not IsP
 Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon; Check: not IsPortableUpdate
 
 [Registry]
-; streamtube:// links (used by the browser userscript) open the app
+; streamtube:// links open MyTube
 Root: HKCU; Subkey: "Software\Classes\streamtube"; ValueType: string; ValueName: ""; ValueData: "URL:MyTube"; Flags: uninsdeletekey; Check: not IsPortableUpdate
 Root: HKCU; Subkey: "Software\Classes\streamtube"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Check: not IsPortableUpdate
 Root: HKCU; Subkey: "Software\Classes\streamtube\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"; Check: not IsPortableUpdate

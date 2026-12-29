@@ -1,10 +1,10 @@
 [package]
 name = "streamtube"
-version = "1.2.0"
+version = "1.0.0"
 edition = "2024"
-authors = ["kieenn"]
+authors = ["Mai Nguyen Trung Kien"]
+description = "MyTube — Native YouTube desktop client in Rust + GPUI"
 repository = "https://github.com/kieenn/MyTube"
-description = "MyTube — Fast, native YouTube desktop client in Rust + GPUI"
 license = "MIT"
 
 [[bin]]
