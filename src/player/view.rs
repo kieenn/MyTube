@@ -2158,15 +2158,7 @@ impl PlayerView {
                     (right > left).then(|| div().absolute().top_0().left(relative(left)).h_full().w(relative(right - left)).bg(hsla(0., 0., 1., 0.4)))
                 }))
                 .when_some(hover, |d, hv| d.child(div().absolute().top_0().left_0().h_full().w(relative(local(hv))).bg(hsla(0., 0., 1., 0.5))))
-                .child(div().absolute().top_0().left_0().h_full().w(relative(local(frac))).bg(accent))
-                // SponsorBlock segments sit above played progress with 0.7 opacity
-                // (matching the SponsorBlock extension) so passed segments stay visible
-                // while the played bar shows through underneath
-                .children(sb_spans.iter().filter_map(|s| {
-                    let left = local(s.start);
-                    let right = local(s.end);
-                    (right > left).then(|| div().absolute().top_0().left(relative(left)).h_full().w(relative(right - left)).bg(sb_segment_bg(s.color)))
-                }));
+                .child(div().absolute().top_0().left_0().h_full().w(relative(local(frac))).bg(accent));
             bar = bar.child(
                 div()
                     .absolute()
@@ -2509,38 +2501,12 @@ impl PlayerView {
                 )
             });
 
+        let _ = (jump_to, label_jump);
         let right = div()
             .flex()
             .flex_none()
             .items_center()
             .gap_1()
-            .when_some(jump_to.filter(|_| bar_w >= 380.0), |d, t| {
-                d.child(
-                    div()
-                        .id("c-jump")
-                        .flex()
-                        .flex_none()
-                        .items_center()
-                        .justify_center()
-                        .gap_1()
-                        .h_8()
-                        .px_2()
-                        .when(label_jump, |button| button.px_3())
-                        .rounded_full()
-                        .bg(hsla(0., 0., 1., 0.14))
-                        .hover(|s| s.bg(hsla(0., 0., 1., 0.24)))
-                        .cursor_pointer()
-                        .text_sm()
-                        .text_color(white())
-                        .child(icon("fast-forward").size_4().text_color(white()))
-                        .when(label_jump, |button| button.child(translate("Jump ahead")))
-                        .tooltip(|window, cx| component::tooltip::Tooltip::new(translate("Jump ahead")).build(window, cx))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.player.update(cx, |p, _| p.seek_to(t));
-                            this.poke(cx);
-                        })),
-                )
-            })
             // youtube.com's bar, right side: Autoplay, Subtitles/CC, Settings, Miniplayer,
             // Theater, Fullscreen
             .when(!self.pip && !narrow && !ui.shorts, |d| {
@@ -2684,10 +2650,6 @@ impl PlayerView {
             .when(!ui.fullscreen && !self.pip && !narrow, |d| {
                 d.child(ctl_btn("c-theater", "theater-yt").tooltip(control_tip(if st.theater_mode { "Default view" } else { "Theater mode" }, "t")).on_click(|_, _, cx| {
                     crate::ui::app::toggle_theater_mode(cx);
-                }))
-                // The menu item is easy to miss; bring the button back next to Theater (#462).
-                .child(ctl_btn("c-fill", if ui.windowed { "shrink" } else { "expand" }).tooltip(control_tip(if ui.windowed { "Exit full window" } else { "Fill the window" }, "'")).on_click(|_, window, cx| {
-                    crate::ui::app::toggle_windowed_fullscreen(window, cx);
                 }))
             })
             .when(!self.pip, |d| {
