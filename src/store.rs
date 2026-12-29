@@ -313,7 +313,7 @@ impl Default for Settings {
             caption_translate: String::new(),
             loop_video: false,
             seek_step: 5.0,
-            sponsorblock: true,
+            sponsorblock: false,
             sponsorblock_server: "https://sponsor.ajay.app".into(),
             sb_actions: sb,
             sb_min_duration: 0.0,
