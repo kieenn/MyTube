@@ -3924,6 +3924,7 @@ impl AppView {
                                     .justify_center()
                                     .w(rems(3.75))
                                     .h_full()
+                                    .rounded_r_full()
                                     .bg(btn_bg)
                                     .cursor_pointer()
                                     .hover(move |s| s.bg(btn_hover))
