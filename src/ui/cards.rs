@@ -89,6 +89,97 @@ fn branded_with(v: &VideoItem, s: &store::Settings, cx: &mut App) -> (String, St
 
 // ───────────────────────── shared pieces ─────────────────────────
 
+/// Formats raw YouTube view strings like `"1,269,887 views"`, `"1.8 million views"`,
+/// or `"129K views"` into YouTube's compact style: `"1.2M"`, `"1.8M"`, `"129K"`.
+fn compact_views(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.contains("watching") || lower.contains("no views") {
+        return trimmed.to_string();
+    }
+    // Strip trailing "views" / "view"
+    let core = trimmed
+        .strip_suffix(" views")
+        .or_else(|| trimmed.strip_suffix(" view"))
+        .or_else(|| trimmed.strip_suffix(" lượt xem"))
+        .unwrap_or(trimmed)
+        .trim();
+    let core_lower = core.to_ascii_lowercase();
+    // Handle spelled-out English scales ("1.8 million", "235 million", "1.2 billion", "50 thousand")
+    for (word, suffix) in [(" billion", "B"), (" million", "M"), (" thousand", "K")] {
+        if let Some(num) = core_lower.strip_suffix(word) {
+            return format!("{}{}", num.trim(), suffix);
+        }
+    }
+    // Already compact like "129K", "1.2M", "3B"
+    if core.ends_with(['K', 'M', 'B', 'k', 'm', 'b']) {
+        let mut s = core.to_string();
+        if let Some(last) = s.pop() {
+            s.push(last.to_ascii_uppercase());
+        }
+        return s;
+    }
+    // Parse exact integer with commas/dots/spaces (e.g. "1,269,887" or "876,328")
+    let digits: String = core.chars().filter(|c| c.is_ascii_digit()).collect();
+    if !digits.is_empty() && digits.len() == core.chars().filter(|c| !matches!(c, ',' | '.' | ' ' | '\u{a0}')).count() {
+        if let Ok(n) = digits.parse::<u64>() {
+            return format_compact_count(n);
+        }
+    }
+    core.to_string()
+}
+
+fn format_compact_count(n: u64) -> String {
+    let fmt1 = |val: f64, suffix: &str| {
+        if val >= 10.0 {
+            format!("{}{}", val.floor() as u64, suffix)
+        } else {
+            let t = (val * 10.0).floor() / 10.0;
+            if (t - t.floor()).abs() < 0.01 {
+                format!("{}{}", t as u64, suffix)
+            } else {
+                format!("{t:.1}{suffix}")
+            }
+        }
+    };
+    if n >= 1_000_000_000 {
+        fmt1(n as f64 / 1_000_000_000.0, "B")
+    } else if n >= 1_000_000 {
+        fmt1(n as f64 / 1_000_000.0, "M")
+    } else if n >= 1_000 {
+        fmt1(n as f64 / 1_000.0, "K")
+    } else {
+        n.to_string()
+    }
+}
+
+/// Formats relative publish strings like `"2 hours ago"`, `"4 days ago"`, `"Streamed 3 weeks ago"`
+/// into YouTube's compact style: `"2h ago"`, `"4d ago"`, `"3w ago"`.
+fn compact_time(raw: &str) -> String {
+    let s = raw.trim();
+    let s = s.strip_prefix("Streamed ").unwrap_or(s);
+    let lower = s.to_ascii_lowercase();
+    if let Some(prefix) = lower.strip_suffix(" ago") {
+        let mut parts = prefix.split_whitespace();
+        if let (Some(n), Some(unit)) = (parts.next(), parts.next()) {
+            let short = match unit {
+                "second" | "seconds" => Some("s"),
+                "minute" | "minutes" => Some("m"),
+                "hour" | "hours" => Some("h"),
+                "day" | "days" => Some("d"),
+                "week" | "weeks" => Some("w"),
+                "month" | "months" => Some("mo"),
+                "year" | "years" => Some("y"),
+                _ => None,
+            };
+            if let Some(u) = short {
+                return format!("{n}{u} ago");
+            }
+        }
+    }
+    s.to_string()
+}
+
 pub fn meta_line(v: &VideoItem) -> String {
     meta_line_with(v, &store::settings_snapshot())
 }
@@ -97,7 +188,10 @@ fn meta_line_with(v: &VideoItem, s: &store::Settings) -> String {
     let mut parts = Vec::new();
     if !s.hide_view_counts {
         if let Some(vw) = &v.views_text {
-            parts.push(vw.clone());
+            let c = compact_views(vw);
+            if !c.is_empty() {
+                parts.push(format!("▷ {c}"));
+            }
         }
     }
     if v.is_live {
@@ -105,11 +199,14 @@ fn meta_line_with(v: &VideoItem, s: &store::Settings) -> String {
             parts.push(t("LIVE").into());
         }
     } else if let Some(p) = &v.published_text {
-        parts.push(p.clone());
+        let ct = compact_time(p);
+        if !ct.is_empty() {
+            parts.push(ct);
+        }
     } else if let Some(ts) = v.published_ts {
-        parts.push(crate::api::json::relative_from_ts(ts));
+        parts.push(compact_time(&crate::api::json::relative_from_ts(ts)));
     }
-    parts.join(", ")
+    parts.join("  ")
 }
 
 /// youtube.com's green "Members only" line under a video's details.
@@ -518,14 +615,13 @@ fn selected_text_item(window: &mut Window, cx: &mut App) -> Vec<MenuItem> {
     })]
 }
 
-/// The subtle rounded glass-like background that appears behind a card under the pointer.
-/// It reaches past the card's edges so the thumbnail isn't flush with it, as on YouTube.
+/// YouTube-style borderless soft ambient highlight behind a hovered card.
 pub fn hover_backdrop(cx: &App) -> impl IntoElement {
     let p = pal(cx);
-    let (bg, border) = if p.dark {
-        (hsla(0., 0., 1., 0.065), hsla(0., 0., 1., 0.08))
+    let bg = if p.dark {
+        hsla(0., 0., 1., 0.055)
     } else {
-        (hsla(0., 0., 0., 0.045), hsla(0., 0., 0., 0.07))
+        hsla(0., 0., 0., 0.04)
     };
     div()
         .absolute()
@@ -535,14 +631,11 @@ pub fn hover_backdrop(cx: &App) -> impl IntoElement {
         .right(px(-8.))
         .rounded_xl()
         .bg(bg)
-        .border_1()
-        .border_color(border)
         .invisible()
         .group_hover("card", |s| s.visible())
 }
 
-/// A card's three-dots button, shown while the pointer is over the card. `menu`
-/// is built when the button opens it.
+/// A card's three-dots button, subtly visible like YouTube and full-contrast on hover.
 fn menu_button(id: SharedString, menu: impl Fn() -> Vec<MenuItem> + 'static, cx: &App) -> Stateful<Div> {
     let p = pal(cx);
     div()
@@ -554,8 +647,8 @@ fn menu_button(id: SharedString, menu: impl Fn() -> Vec<MenuItem> + 'static, cx:
         .size_8()
         .rounded_full()
         .cursor_pointer()
-        .invisible()
-        .group_hover("card", |s| s.visible())
+        .opacity(0.65)
+        .group_hover("card", |s| s.opacity(1.0))
         .hover(move |s| s.bg(p.hover))
         .child(icon("ellipsis-vertical").size_4().text_color(p.text))
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -610,13 +703,14 @@ pub(crate) fn middle_click_tab(route: Route) -> impl Fn(&ClickEvent, &mut Window
 
 // ───────────────────────── grid card (home / subscriptions / channel) ─────────────────────────
 
-/// Starts resolving a video's streams when the pointer rests on its thumbnail,
-/// so playback begins almost immediately on click.
+/// Starts resolving a video's streams AND watch-page metadata when the pointer
+/// rests on its card, so both playback and description/related/comments load fast on click.
 fn prefetch_hover(id: &str) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
     let id = id.to_string();
     move |hovered, _, cx| {
         if *hovered {
             crate::api::streams::prefetch_on_hover(&id);
+            crate::api::innertube::prefetch_watch_page(&id);
         }
         crate::player::preview::hover(&id, *hovered, cx);
     }
@@ -682,33 +776,43 @@ pub fn video_card(v: &VideoItem, width: Pixels, show_channel: bool, cx: &mut App
                         .min_w_0()
                         .gap_1()
                         .child(
-                            video_title(SharedString::from(format!("vct-{}", v.id)), title, 3)
+                            video_title(SharedString::from(format!("vct-{}", v.id)), title, 2)
                                 .text_base()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(p.text),
                         )
-                        .when(show_channel && !v.channel_name.is_empty(), |d| {
-                            let cr = channel_route.clone();
-                            d.child(
-                                div()
-                                    .id(SharedString::from(format!("vn-{}", v.id)))
-                                    .text_sm()
-                                    .text_color(p.text2)
-                                    .hover(move |s| s.text_color(p.text))
-                                    .truncate()
-                                    .on_click(move |_, window, cx| {
-                                        cx.stop_propagation();
-                                        if has_text_selection(window, cx) {
-                                            return;
-                                        }
-                                        if let Some(r) = cr.clone() {
-                                            navigate(r, window, cx);
-                                        }
-                                    })
-                                    .child(gpui_kit::base::SelectableText::new(SharedString::from(format!("vcn-{}", v.id)), v.channel_name.clone())),
-                            )
-                        })
-                        .child(div().text_sm().text_color(p.text2).truncate().child(meta))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .w_full()
+                                .min_w_0()
+                                .text_sm()
+                                .text_color(p.text2)
+                                .when(show_channel && !v.channel_name.is_empty(), |d| {
+                                    let cr = channel_route.clone();
+                                    d.child(
+                                        div()
+                                            .id(SharedString::from(format!("vn-{}", v.id)))
+                                            .flex_shrink(1.)
+                                            .min_w_0()
+                                            .truncate()
+                                            .hover(move |s| s.text_color(p.text))
+                                            .on_click(move |_, window, cx| {
+                                                cx.stop_propagation();
+                                                if has_text_selection(window, cx) {
+                                                    return;
+                                                }
+                                                if let Some(r) = cr.clone() {
+                                                    navigate(r, window, cx);
+                                                }
+                                            })
+                                            .child(gpui_kit::base::SelectableText::new(SharedString::from(format!("vcn-{}", v.id)), v.channel_name.clone())),
+                                    )
+                                })
+                                .when(!meta.is_empty(), |d| d.child(div().flex_none().child(meta))),
+                        )
                         .children(members_only_label(v, p)),
                 )
                 .child(more_button(SharedString::from(format!("vm-{}", v.id)), v, cx)),

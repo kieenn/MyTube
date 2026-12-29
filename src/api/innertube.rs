@@ -1247,10 +1247,61 @@ fn description_links(attributed: &Value, text: &str) -> Vec<DescriptionLink> {
 
 /// The watch page's details, with an "Up next" column even when YouTube sends
 /// none: it does that for some videos, often past live streams with a chat
+static WATCH_CACHE: std::sync::OnceLock<parking_lot::Mutex<std::collections::HashMap<String, (std::time::Instant, WatchInfo)>>> = std::sync::OnceLock::new();
+static WATCH_INFLIGHT: std::sync::OnceLock<parking_lot::Mutex<std::collections::HashSet<String>>> = std::sync::OnceLock::new();
+const WATCH_CACHE_TTL: std::time::Duration = std::time::Duration::from_secs(180);
+
+fn watch_cache_get(video_id: &str) -> Option<WatchInfo> {
+    let cache = WATCH_CACHE.get_or_init(Default::default).lock();
+    let (at, info) = cache.get(video_id)?;
+    (at.elapsed() < WATCH_CACHE_TTL).then(|| info.clone())
+}
+
+fn watch_cache_put(video_id: &str, info: &WatchInfo) {
+    let mut cache = WATCH_CACHE.get_or_init(Default::default).lock();
+    if cache.len() >= 24 {
+        cache.retain(|_, (at, _)| at.elapsed() < WATCH_CACHE_TTL);
+        if cache.len() >= 24 {
+            if let Some(oldest) = cache.iter().min_by_key(|(_, (at, _))| *at).map(|(k, _)| k.clone()) {
+                cache.remove(&oldest);
+            }
+        }
+    }
+    cache.insert(video_id.to_string(), (std::time::Instant::now(), info.clone()));
+}
+
+/// Warms `watch_page` metadata in the background while hovering a video card, so
+/// clicking the video renders title, description, related videos and comments immediately.
+pub fn prefetch_watch_page(video_id: &str) {
+    if video_id.is_empty() || watch_cache_get(video_id).is_some() {
+        return;
+    }
+    let inflight = WATCH_INFLIGHT.get_or_init(Default::default);
+    if !inflight.lock().insert(video_id.to_string()) {
+        return;
+    }
+    let id = video_id.to_string();
+    std::thread::spawn(move || {
+        // Brief dwell so fast cursor sweeps across the grid don't trigger wasted requests.
+        std::thread::sleep(std::time::Duration::from_millis(220));
+        if watch_cache_get(&id).is_none() {
+            if let Ok(info) = watch_next(&id, None) {
+                watch_cache_put(&id, &info);
+            }
+        }
+        WATCH_INFLIGHT.get_or_init(Default::default).lock().remove(&id);
+    });
+}
+
 /// replay (#350), and then the channel's latest uploads stand in, so autoplay
 /// still has a next video. (Recommendations use `watch_next`: they want only
 /// YouTube's own related videos.)
 pub fn watch_page(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo> {
+    if playlist_id.is_none() {
+        if let Some(cached) = watch_cache_get(video_id) {
+            return Ok(cached);
+        }
+    }
     let mut w = watch_next(video_id, playlist_id)?;
     if w.related.is_empty() && !w.channel.id.is_empty() {
         if let Ok(uploads) = channel(&w.channel.id, Some(crate::feed::VIDEOS_TAB)) {
@@ -1261,6 +1312,9 @@ pub fn watch_page(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo
                 .filter(|item| matches!(item, Item::Video(v) if v.id != video_id))
                 .collect();
         }
+    }
+    if playlist_id.is_none() {
+        watch_cache_put(video_id, &w);
     }
     Ok(w)
 }
