@@ -3850,7 +3850,21 @@ impl AppView {
             )
             // Native caption hit testing must leave the controls clickable.
             .child(drag_gap("drag-l").flex_1().min_w(px(12.)))
-            .child(
+            .child({
+                let box_border = if search_focused {
+                    if p.dark { hsla(0., 0., 1., 0.34) } else { hsla(0., 0., 0., 0.35) }
+                } else if p.dark {
+                    hsla(0., 0., 1., 0.13)
+                } else {
+                    hsla(0., 0., 0., 0.14)
+                };
+                let box_bg = if p.dark { rgb(0x141414).into() } else { p.bg };
+                let btn_bg = if p.dark { hsla(0., 0., 1., 0.07) } else { hsla(0., 0., 0., 0.04) };
+                let btn_hover = if p.dark { hsla(0., 0., 1., 0.13) } else { hsla(0., 0., 0., 0.08) };
+                let divider_col = if p.dark { hsla(0., 0., 1., 0.1) } else { hsla(0., 0., 0., 0.1) };
+                let sug_bg: Hsla = if p.dark { rgb(0x1e1e1e).into() } else { rgb(0xffffff).into() };
+                let sug_border = if p.dark { hsla(0., 0., 1., 0.1) } else { hsla(0., 0., 0., 0.1) };
+                let sug_hover = if p.dark { hsla(0., 0., 1., 0.08) } else { hsla(0., 0., 0., 0.05) };
                 div()
                     .relative()
                     .flex()
@@ -3860,59 +3874,66 @@ impl AppView {
                     .min_w(px(180.))
                     .w(px(580.))
                     .child(
+                        // Unified outer pill so the border wraps smoothly around both input and button
                         div()
                             .flex()
                             .flex_1()
-                            .h_10()
                             .items_center()
-                            .pl_4()
-                            .pr_2()
-                            .rounded_l_full()
-                            .border_1()
-                            .border_color(if search_focused { p.link } else { p.border })
-                            .bg(if p.dark { rgb(0x121212).into() } else { p.bg })
-                            // a long query scrolls inside the box instead of widening it (#574)
+                            .h_10()
                             .min_w_0()
-                            .overflow_hidden()
-                            .when(search_focused, |d| d.child(icon("search").size_4().mr_2().text_color(p.text2)))
-                            .child(div().flex_1().min_w_0().child(Input::new(&self.search).appearance(false).cleanable(true)))
-                            .when(!search_focused && search_empty && wide, |d| {
-                                d.child(
-                                    div()
-                                        .flex_none()
-                                        .px_1p5()
-                                        .py_0p5()
-                                        .rounded_md()
-                                        .bg(p.chip)
-                                        .border_1()
-                                        .border_color(p.border)
-                                        .text_xs()
-                                        .text_color(p.text3)
-                                        .child("Ctrl+K"),
-                                )
-                            }),
-                    )
-                    .child(
-                        div()
-                            .id("search-btn")
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .w(rems(4.))
-                            .h_10()
-                            .rounded_r_full()
+                            .rounded_full()
                             .border_1()
-                            .border_l_0()
-                            .border_color(p.border)
-                            .bg(p.chip)
-                            .cursor_pointer()
-                            .hover(move |s| s.bg(p.hover))
-                            .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Search")).build(window, cx))
-                            .child(icon("search").text_color(p.text))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                let q = this.search.read(cx).value().to_string();
-                                this.submit_search(q, window, cx);
-                            })),
+                            .border_color(box_border)
+                            .bg(box_bg)
+                            .overflow_hidden()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_1()
+                                    .h_full()
+                                    .items_center()
+                                    .pl_4()
+                                    .pr_2p5()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .when(search_focused, |d| d.child(icon("search").size_4().mr_2().text_color(p.text2)))
+                                    .child(div().flex_1().min_w_0().child(Input::new(&self.search).appearance(false).cleanable(true)))
+                                    .when(!search_focused && search_empty && wide, |d| {
+                                        d.child(
+                                            div()
+                                                .flex_none()
+                                                .px_1p5()
+                                                .py_0p5()
+                                                .rounded_md()
+                                                .bg(if p.dark { hsla(0., 0., 1., 0.06) } else { hsla(0., 0., 0., 0.05) })
+                                                .border_1()
+                                                .border_color(if p.dark { hsla(0., 0., 1., 0.1) } else { hsla(0., 0., 0., 0.1) })
+                                                .text_xs()
+                                                .text_color(p.text3)
+                                                .child("Ctrl+K"),
+                                        )
+                                    }),
+                            )
+                            .child(div().w(px(1.)).h_full().bg(divider_col))
+                            .child(
+                                div()
+                                    .id("search-btn")
+                                    .flex()
+                                    .flex_none()
+                                    .items_center()
+                                    .justify_center()
+                                    .w(rems(3.75))
+                                    .h_full()
+                                    .bg(btn_bg)
+                                    .cursor_pointer()
+                                    .hover(move |s| s.bg(btn_hover))
+                                    .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Search")).build(window, cx))
+                                    .child(icon("search").size_4().text_color(p.text))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        let q = this.search.read(cx).value().to_string();
+                                        this.submit_search(q, window, cx);
+                                    })),
+                            ),
                     )
                     .when(!suggestions.is_empty(), |d| {
                         d.child(
@@ -3921,15 +3942,15 @@ impl AppView {
                                     .id("suggestions")
                                     .when(cfg!(target_os = "linux"), |d| d.occlude())
                                     .absolute()
-                                    .top(rems(2.75))
+                                    .top(rems(2.9))
                                     .left_0()
-                                    .right(rems(4.))
-                                    .py_2()
-                                    .rounded_xl()
-                                    .bg(p.surface2)
+                                    .right(rems(3.75))
+                                    .py_1p5()
+                                    .rounded_2xl()
+                                    .bg(sug_bg)
                                     .border_1()
-                                    .border_color(p.border)
-                                    .shadow_lg()
+                                    .border_color(sug_border)
+                                    .shadow_xl()
                                     .children(suggestions.into_iter().enumerate().map(|(i, s)| {
                                         let is_hist = hist.contains(&s);
                                         let s2 = s.clone();
@@ -3939,21 +3960,27 @@ impl AppView {
                                             .flex()
                                             .items_center()
                                             .gap_3()
-                                            .px_4()
-                                            .py_1p5()
+                                            .mx_1p5()
+                                            .px_3()
+                                            .py_2()
+                                            .rounded_lg()
                                             .cursor_pointer()
-                                            .when(sel == Some(i), |d| d.bg(p.hover))
-                                            .hover(move |st| st.bg(p.hover))
-                                            .child(icon(if is_hist { "history" } else { "search" }).size_4().text_color(p.text2))
+                                            .when(sel == Some(i), |d| d.bg(sug_hover))
+                                            .hover(move |st| st.bg(sug_hover))
+                                            .child(icon(if is_hist { "history" } else { "search" }).size_4().text_color(p.text3))
                                             // one line, cut with "…", so long queries stay inside the list (#574)
-                                            .child(div().flex_1().min_w_0().truncate().text_color(p.text).font_weight(FontWeight::MEDIUM).child(s))
+                                            .child(div().flex_1().min_w_0().truncate().text_sm().text_color(p.text).font_weight(FontWeight::MEDIUM).child(s))
                                             .when(is_hist, |d| {
                                                 d.child(
                                                     div()
                                                         .id(SharedString::from(format!("sugx-{i}")))
                                                         .flex_none()
+                                                        .px_1p5()
+                                                        .py_0p5()
+                                                        .rounded_md()
                                                         .text_xs()
-                                                        .text_color(p.link)
+                                                        .text_color(p.text3)
+                                                        .hover(move |st| st.text_color(p.text).bg(sug_hover))
                                                         .child(t("Remove"))
                                                         .on_mouse_down(MouseButton::Left, cx.listener(move |this, _, _, cx| {
                                                             cx.stop_propagation();
@@ -3970,8 +3997,8 @@ impl AppView {
                             )
                             .with_priority(2),
                         )
-                    }),
-            )
+                    })
+            })
             .child(drag_gap("drag-r").flex_1().min_w(px(12.)))
             .child(
                 div()
