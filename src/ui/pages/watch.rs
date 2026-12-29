@@ -1839,16 +1839,31 @@ impl WatchPage {
                     })
                 }));
             }
+            let is_active = pos == Some(i);
+            let row_hover = if p.dark { hsla(0., 0., 1., 0.06) } else { hsla(0., 0., 0., 0.04) };
+            let active_bg = if p.dark { p.accent.opacity(0.16) } else { p.accent.opacity(0.10) };
             list = list.child(
                 div()
                     .flex()
                     .items_center()
                     .gap_1()
-                    .px_2()
-                    .child(div().w_5().text_xs().text_color(p.text2).text_center().child(if pos == Some(i) { "▶".to_string() } else { (i + 1).to_string() }))
-                    .child(compact_row_with(
+                    .px_1p5()
+                    .py_0p5()
+                    .when(is_active, |d| d.bg(active_bg))
+                    .when(!is_active, |d| d.hover(move |s| s.bg(row_hover)))
+                    .child(
+                        div()
+                            .w_5()
+                            .flex_none()
+                            .text_xs()
+                            .text_color(if is_active { p.text } else { p.text3 })
+                            .text_center()
+                            .child(if is_active { "▶".to_string() } else { (i + 1).to_string() }),
+                    )
+                    .child(compact_row(
                         v,
-                        pos == Some(i),
+                        size(px(100.), px(56.)),
+                        false,
                         Some(Arc::new(move |_, cx: &mut App| {
                             let y = page.upgrade().map(|e| e.read(cx).queue_scroll.offset().y);
                             plc.update(cx, |p, cx| {
@@ -1868,13 +1883,15 @@ impl WatchPage {
         let plc4 = pl.clone();
         let plc5 = pl.clone();
         let loop_queue = pl.read(cx).loop_queue;
+        let panel_border = if p.dark { hsla(0., 0., 1., 0.12) } else { p.border };
         Some(
             div()
                 .flex()
                 .flex_col()
                 .rounded_xl()
                 .border_1()
-                .border_color(p.border)
+                .border_color(panel_border)
+                .bg(if p.dark { rgb(0x0f0f0f).into() } else { p.bg })
                 .overflow_hidden()
                 .mb_4()
                 .child(
@@ -1882,10 +1899,13 @@ impl WatchPage {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .p_3()
+                        .px_3p5()
+                        .py_2p5()
                         // the panel's overflow_hidden clips to a rectangle, so the header rounds its own top corners
                         .rounded_t_xl()
                         .bg(p.surface)
+                        .border_b_1()
+                        .border_color(panel_border)
                         .gap_2()
                         .child(
                             // a long title is cut short so the buttons stay in the panel
@@ -1894,13 +1914,16 @@ impl WatchPage {
                                 .flex_col()
                                 .flex_1()
                                 .min_w_0()
-                                .child(selectable_text("queue-title", title).text_base().font_weight(FontWeight::BOLD).text_color(p.text).truncate())
+                                .gap_0p5()
+                                .child(selectable_text("queue-title", title).text_sm().font_weight(FontWeight::BOLD).text_color(p.text).truncate())
                                 .child(div().text_xs().text_color(p.text2).child(format!("{} / {}", pos.map(|p| p + 1).unwrap_or(0), queue.len()))),
                         )
                         .child(
                             div()
                                 .flex()
                                 .flex_none()
+                                .items_center()
+                                .gap_0p5()
                                 .child(
                                     icon_button("q-loop", "repeat", cx)
                                         .when(loop_queue, |b| b.text_color(p.accent))
@@ -1909,9 +1932,13 @@ impl WatchPage {
                                             plc5.update(cx, |p, cx| p.toggle_loop_queue(cx));
                                         }),
                                 )
-                                .child(icon_button("q-shuffle", "shuffle", cx).on_click(move |_, _, cx| {
-                                    plc2.update(cx, |p, cx| p.shuffle_queue(cx));
-                                }))
+                                .child(
+                                    icon_button("q-shuffle", "shuffle", cx)
+                                        .tooltip(|window, cx| Tooltip::new(translate("Shuffle")).build(window, cx))
+                                        .on_click(move |_, _, cx| {
+                                            plc2.update(cx, |p, cx| p.shuffle_queue(cx));
+                                        }),
+                                )
                                 .child(
                                     icon_button("q-rm-watched", "list-x", cx)
                                         .tooltip(|window, cx| Tooltip::new(translate("Remove watched")).build(window, cx))
@@ -1932,9 +1959,13 @@ impl WatchPage {
                                             .detach();
                                         }),
                                 )
-                                .child(icon_button("q-clear", "x", cx).on_click(move |_, _, cx| {
-                                    plc3.update(cx, |p, cx| p.clear_queue(cx));
-                                })),
+                                .child(
+                                    icon_button("q-clear", "x", cx)
+                                        .tooltip(|window, cx| Tooltip::new(translate("Clear queue")).build(window, cx))
+                                        .on_click(move |_, _, cx| {
+                                            plc3.update(cx, |p, cx| p.clear_queue(cx));
+                                        }),
+                                ),
                         ),
                 )
                 .child(nested_scroll("queue-wrap", list))

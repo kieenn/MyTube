@@ -1958,7 +1958,7 @@ impl PlayerView {
             let p = self.player.read(cx);
             (p.volume, p.muted)
         };
-        let vol_icon = if muted || volume <= 0.0 { "volume-x" } else if volume < 50.0 { "volume-1" } else { "volume-2" };
+        let vol_icon = if muted || volume <= 0.0 { "volume-x-fill" } else if volume < 50.0 { "volume-1-fill" } else { "volume-2-fill" };
         let vol_label = if muted { translate("Muted").to_string() } else { format!("{:.0}%", volume) };
         div()
             .absolute()
@@ -2337,7 +2337,7 @@ impl PlayerView {
                 .hover(|s| s.bg(hsla(0., 0., 1., 0.15)))
                 .child(icon(name).size(if compact { px(20.) } else { px(24.) }).text_color(white()))
         };
-        let vol_icon = if muted || volume <= 0.0 { "volume-x" } else if volume < 50.0 { "volume-1" } else { "volume-2" };
+        let vol_icon = if muted || volume <= 0.0 { "volume-x-fill" } else if volume < 50.0 { "volume-1-fill" } else { "volume-2-fill" };
         let vol_frac = if muted { 0.0 } else { (volume / 100.0).min(1.0) as f32 };
         // like youtube.com: a red dot at the live edge, grey behind it; clicking
         // the badge goes back to live (#281)
@@ -2373,6 +2373,7 @@ impl PlayerView {
             format!("{} / {}", format_duration(time as u64), format_duration(duration as u64)).into_any_element()
         };
 
+        let has_prev = self.player.read(cx).queue_pos.is_some_and(|i| i > 0);
         let left = div()
             .flex()
             .flex_1()
@@ -2383,9 +2384,23 @@ impl PlayerView {
                 let pp = pp.clone();
                 move |_, _, cx| pp.update(cx, |p, cx| p.toggle_pause_with_feedback(cx))
             }))
+            .when(has_prev, |d| {
+                let playback = self.player.clone();
+                d.child(ctl_btn("c-prev", "skip-back-fill").tooltip(control_tip("Previous", "SHIFT+p")).on_click(move |_, window, cx| {
+                    if crate::player::controller::player(cx) == playback {
+                        crate::ui::app::play_previous(window, cx);
+                    } else {
+                        playback.update(cx, |p, cx| {
+                            if let Some(index) = p.queue_pos.filter(|i| *i > 0) {
+                                p.play_queue_index(index - 1, cx);
+                            }
+                        });
+                    }
+                }))
+            })
             .when(has_next, |d| {
                 let playback = self.player.clone();
-                d.child(ctl_btn("c-next", "skip-forward").tooltip(control_tip("Next", "SHIFT+n")).on_click(move |_, window, cx| {
+                d.child(ctl_btn("c-next", "skip-forward-fill").tooltip(control_tip("Next", "SHIFT+n")).on_click(move |_, window, cx| {
                     if crate::player::controller::player(cx) == playback {
                         crate::ui::app::play_next(window, cx);
                     } else {
@@ -2667,7 +2682,7 @@ impl PlayerView {
                 }))
             })
             .when(!ui.fullscreen && !self.pip && !narrow, |d| {
-                d.child(ctl_btn("c-theater", "rectangle-horizontal").tooltip(control_tip(if st.theater_mode { "Default view" } else { "Theater mode" }, "t")).on_click(|_, _, cx| {
+                d.child(ctl_btn("c-theater", "theater-yt").tooltip(control_tip(if st.theater_mode { "Default view" } else { "Theater mode" }, "t")).on_click(|_, _, cx| {
                     crate::ui::app::toggle_theater_mode(cx);
                 }))
                 // The menu item is easy to miss; bring the button back next to Theater (#462).
@@ -2676,7 +2691,7 @@ impl PlayerView {
                 }))
             })
             .when(!self.pip, |d| {
-                d.child(ctl_btn("c-fs", if ui.fullscreen { "minimize" } else { "maximize" }).tooltip(control_tip(if ui.fullscreen { "Exit full screen" } else { "Full screen" }, "f")).on_click(|_, window, cx| {
+                d.child(ctl_btn("c-fs", if ui.fullscreen { "exit-fullscreen-yt" } else { "fullscreen-yt" }).tooltip(control_tip(if ui.fullscreen { "Exit full screen" } else { "Full screen" }, "f")).on_click(|_, window, cx| {
                     crate::ui::app::toggle_fullscreen(window, cx);
                 }))
             });
