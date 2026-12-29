@@ -8,12 +8,9 @@ use anyhow::{Context as _, Result, anyhow};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const REPO: &str = "Avaneesh-Inamdar/Stream-Tube-Desktop";
-/// Where release files may come from. The project is moving to the StreamTubeProject
-/// organization; once it has, GitHub serves the files from there, so versions from
-/// before the move have to accept both places to keep updating.
-const RELEASE_REPOS: [&str; 2] = [REPO, "StreamTubeProject/Stream-Tube-Desktop"];
-pub const RELEASES_PAGE: &str = "https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop/releases";
+const REPO: &str = "kieenn/MyTube";
+const RELEASE_REPOS: [&str; 1] = [REPO];
+pub const RELEASES_PAGE: &str = "https://github.com/kieenn/MyTube/releases";
 
 #[derive(Clone, Debug)]
 pub struct Release {
@@ -183,7 +180,7 @@ pub fn check_now(manual: bool, cx: &mut App) {
             Ok(None) => {
                 set_status(Status::UpToDate, cx);
                 if manual {
-                    toast(cx, tf!("Stream Tube {0} is the latest version", current_version()));
+                    toast(cx, tf!("MyTube {0} is the latest version", current_version()));
                 }
             }
             Err(e) => {
