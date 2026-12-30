@@ -25,7 +25,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 
 const LOUNGE_BASE: &str = "https://www.youtube.com/api/lounge";
-const LOUNGE_APP: &str = "youtube-desktop";
+const LOUNGE_APP: &str = "lb-v4";
 const LOUNGE_UA: &str = "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/5.0 Chrome/85.0.4183.93 TV Safari/537.36";
 
 const KV_ENABLED: &str = "tv_cast_enabled";
@@ -81,6 +81,8 @@ struct CastQueue {
     video_ids: Vec<String>,
     current_index: usize,
     active_video_id: Option<String>,
+    ctt: Option<String>,
+    playback_speed: String,
     cpn: String,
     switching_from: Option<String>,
     switching_until: Option<Instant>,
@@ -551,7 +553,7 @@ fn bind_lounge_session(
         ("name", &state.screen_name),
         ("app", LOUNGE_APP),
         ("theme", "cl"),
-        ("capabilities", "que,dsdtr,atp,vsp"),
+        ("capabilities", "que,dsdtr,atp,vsp,mus"),
         ("mdx-version", "3"),
         ("loungeIdToken", lounge_token),
         ("screenIdSecret", screen_secret),
@@ -615,6 +617,23 @@ fn random_cpn() -> String {
         .collect()
 }
 
+fn log_cast(msg: &str) {
+    if std::env::var_os("MYTUBE_CAST_LOG").is_none() {
+        return;
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("/tmp/mytube-cast.log")
+    {
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let _ = writeln!(f, "[{ts}] {msg}");
+    }
+}
+
 fn send_lounge_event(
     agent: &ureq::Agent,
     state: &SharedState,
@@ -653,7 +672,18 @@ fn send_lounge_event(
         form.push((format!("req0_{k}"), v.clone()));
     }
     let refs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
-    let _ = post_form(agent, &format!("{LOUNGE_BASE}/bc/bind?{qs}"), &refs);
+    match post_form(agent, &format!("{LOUNGE_BASE}/bc/bind?{qs}"), &refs) {
+        Ok((st, _)) => {
+            let extra: String = params
+                .iter()
+                .filter(|(k, _)| matches!(*k, "videoId" | "state" | "duration" | "currentTime"))
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            log_cast(&format!("OUT {event_name} ofs={ofs} {extra} -> HTTP {st}"));
+        }
+        Err(e) => log_cast(&format!("OUT {event_name} ofs={ofs} -> ERR {e}")),
+    }
 }
 
 fn report_now_playing(
@@ -663,6 +693,7 @@ fn report_now_playing(
     lounge_token: &str,
     sid: &str,
     gsessionid: &str,
+    include_now_playing: bool,
 ) {
     let snap = state.playback.lock().clone();
     let q = state.cast_queue.lock().clone();
@@ -705,28 +736,46 @@ fn report_now_playing(
         q.cpn.clone()
     };
 
-    if let Some(vid) = &effective_vid {
-        let mut np_params: Vec<(&str, String)> = vec![
-            ("videoId", vid.clone()),
-            ("currentTime", format!("{time_val:.1}")),
-            ("duration", format!("{dur_val:.1}")),
-            ("state", state_code.into()),
-            ("cpn", cpn.clone()),
-        ];
-        if let Some(lid) = &q.list_id {
-            np_params.push(("listId", lid.clone()));
-            np_params.push(("currentIndex", q.current_index.to_string()));
+    if include_now_playing {
+        if let Some(vid) = &effective_vid {
+            let mut np_params: Vec<(&str, String)> = vec![
+                ("videoId", vid.clone()),
+                ("currentTime", format!("{time_val:.1}")),
+                ("duration", format!("{dur_val:.1}")),
+                ("loadedTime", format!("{dur_val:.1}")),
+                ("seekableStartTime", "0".into()),
+                ("seekableEndTime", format!("{dur_val:.1}")),
+                ("state", state_code.into()),
+                ("cpn", cpn.clone()),
+            ];
+            if let Some(ctt) = &q.ctt {
+                np_params.push(("ctt", ctt.clone()));
+            }
+            if let Some(lid) = &q.list_id {
+                np_params.push(("listId", lid.clone()));
+                np_params.push(("currentIndex", q.current_index.to_string()));
+            }
+            send_lounge_event(
+                agent,
+                state,
+                screen_secret,
+                lounge_token,
+                sid,
+                gsessionid,
+                "nowPlaying",
+                &np_params,
+            );
+            send_lounge_event(
+                agent,
+                state,
+                screen_secret,
+                lounge_token,
+                sid,
+                gsessionid,
+                "onHasPreviousNextChanged",
+                &[("hasPrevious", "true".into()), ("hasNext", "true".into())],
+            );
         }
-        send_lounge_event(
-            agent,
-            state,
-            screen_secret,
-            lounge_token,
-            sid,
-            gsessionid,
-            "nowPlaying",
-            &np_params,
-        );
     }
     send_lounge_event(
         agent,
@@ -739,10 +788,24 @@ fn report_now_playing(
         &[
             ("currentTime", format!("{time_val:.1}")),
             ("duration", format!("{dur_val:.1}")),
+            ("loadedTime", format!("{dur_val:.1}")),
+            ("seekableStartTime", "0".into()),
+            ("seekableEndTime", format!("{dur_val:.1}")),
             ("state", state_code.into()),
             ("cpn", cpn),
         ],
     );
+}
+
+fn report_volume(
+    agent: &ureq::Agent,
+    state: &SharedState,
+    screen_secret: &str,
+    lounge_token: &str,
+    sid: &str,
+    gsessionid: &str,
+) {
+    let snap = state.playback.lock().clone();
     send_lounge_event(
         agent,
         state,
@@ -787,6 +850,14 @@ fn handle_lounge_event(
     gsessionid: &str,
     tx: &mut mpsc::Sender<LoungeCommand>,
 ) {
+    let summary = payload
+        .map(|v| {
+            let s = v.to_string();
+            let short: String = s.chars().take(240).collect();
+            if s.len() > short.len() { format!("{short}...") } else { short }
+        })
+        .unwrap_or_default();
+    log_cast(&format!("IN {event_name} {summary}"));
     match event_name {
         "setPlaylist" | "setVideo" | "updatePlaylist" => {
             if let Some(obj) = payload {
@@ -825,12 +896,19 @@ fn handle_lounge_event(
                         .and_then(|s| s.parse::<f64>().ok())
                         .or_else(|| obj["currentTime"].as_f64())
                         .filter(|&t| t > 1.0);
+                    let ctt = obj["ctt"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string);
                     {
                         let mut q = state.cast_queue.lock();
                         if event_name == "setPlaylist" || list_id.is_some() {
                             q.list_id = list_id.clone();
                             q.video_ids = video_ids;
                             q.current_index = idx;
+                        }
+                        if ctt.is_some() {
+                            q.ctt = ctt;
                         }
                         q.switching_from = q.active_video_id.clone();
                         q.active_video_id = Some(video_id.clone());
@@ -842,7 +920,7 @@ fn handle_lounge_event(
                         list_id,
                         start_time,
                     });
-                    report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
+                    report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid, true);
                 }
             }
         }
@@ -877,11 +955,11 @@ fn handle_lounge_event(
         }
         "play" => {
             let _ = tx.try_send(LoungeCommand::Play);
-            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
+            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid, false);
         }
         "pause" => {
             let _ = tx.try_send(LoungeCommand::Pause);
-            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
+            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid, false);
         }
         "seekTo" => {
             if let Some(obj) = payload {
@@ -904,6 +982,43 @@ fn handle_lounge_event(
                     let _ = tx.try_send(LoungeCommand::SetVolume(v));
                 }
             }
+            report_volume(agent, state, screen_secret, lounge_token, sid, gsessionid);
+        }
+        "getVolume" => {
+            report_volume(agent, state, screen_secret, lounge_token, sid, gsessionid);
+        }
+        "setPlaybackSpeed" => {
+            let speed = payload
+                .and_then(|o| o["playbackSpeed"].as_str())
+                .unwrap_or("1")
+                .to_string();
+            state.cast_queue.lock().playback_speed = speed.clone();
+            send_lounge_event(
+                agent,
+                state,
+                screen_secret,
+                lounge_token,
+                sid,
+                gsessionid,
+                "onPlaybackSpeedChanged",
+                &[("playbackSpeed", speed)],
+            );
+        }
+        "getPlaybackSpeed" => {
+            let speed = {
+                let s = state.cast_queue.lock().playback_speed.clone();
+                if s.is_empty() { "1".into() } else { s }
+            };
+            send_lounge_event(
+                agent,
+                state,
+                screen_secret,
+                lounge_token,
+                sid,
+                gsessionid,
+                "onPlaybackSpeedChanged",
+                &[("playbackSpeed", speed)],
+            );
         }
         "next" => {
             let next_from_cast = {
@@ -926,7 +1041,7 @@ fn handle_lounge_event(
                     list_id,
                     start_time: None,
                 });
-                report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
+                report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid, true);
             } else {
                 let _ = tx.try_send(LoungeCommand::Next);
             }
@@ -952,7 +1067,7 @@ fn handle_lounge_event(
                     list_id,
                     start_time: None,
                 });
-                report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
+                report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid, true);
             } else {
                 let _ = tx.try_send(LoungeCommand::Previous);
             }
@@ -964,10 +1079,10 @@ fn handle_lounge_event(
                 q.switching_until = None;
             }
             let _ = tx.try_send(LoungeCommand::StopVideo);
-            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
+            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid, false);
         }
         "getNowPlaying" => {
-            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
+            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid, true);
         }
         "remoteConnected" => {
             let name = payload
@@ -990,7 +1105,8 @@ fn handle_lounge_event(
             } else {
                 let _ = tx.try_send(LoungeCommand::StatusChanged);
             }
-            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
+            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid, true);
+            report_volume(agent, state, screen_secret, lounge_token, sid, gsessionid);
         }
         "remoteDisconnected" => {
             let name = payload
@@ -1035,7 +1151,7 @@ fn handle_lounge_event(
                     let _ = tx.try_send(LoungeCommand::StatusChanged);
                 }
                 if !remotes.is_empty() {
-                    report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
+                    report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid, true);
                 }
             }
         }
@@ -1076,9 +1192,11 @@ fn run_lounge_worker(state: Arc<SharedState>, mut tx: mpsc::Sender<LoungeCommand
             let hb_agent = short_agent();
             let mut last_vid: Option<String> = None;
             let mut last_paused: Option<bool> = None;
+            let mut last_buffering: Option<bool> = None;
+            let mut last_had_dur = false;
             let mut last_report = Instant::now();
             while !hb_state.stopped.load(Ordering::Relaxed) {
-                std::thread::sleep(Duration::from_millis(600));
+                std::thread::sleep(Duration::from_millis(400));
                 if hb_state.status.lock().connected_devices.is_empty() {
                     continue;
                 }
@@ -1091,8 +1209,6 @@ fn run_lounge_worker(state: Arc<SharedState>, mut tx: mpsc::Sender<LoungeCommand
                         .map(|t| Instant::now() < t)
                         .unwrap_or(false);
                     if still_switching {
-                        // Only finish the switch once MyTube actually moved off switching_from
-                        // or reached active_video_id.
                         let reached_target = q.active_video_id.as_deref() == Some(vid.as_str())
                             && q.switching_from.as_deref() != Some(vid.as_str());
                         let moved_off_old = q.switching_from.as_deref() != Some(vid.as_str());
@@ -1119,15 +1235,34 @@ fn run_lounge_worker(state: Arc<SharedState>, mut tx: mpsc::Sender<LoungeCommand
                         q.switching_from = None;
                     }
                 }
-                let changed = last_vid != snap.video_id || last_paused != Some(snap.paused);
-                if changed || last_report.elapsed() >= Duration::from_secs(3) {
+                let has_dur = snap.duration > 0.5;
+                let vid_changed = last_vid != snap.video_id;
+                let pause_changed = last_paused != Some(snap.paused);
+                let buf_changed = last_buffering != Some(snap.buffering);
+                let dur_ready = !last_had_dur && has_dur;
+                if vid_changed
+                    || pause_changed
+                    || buf_changed
+                    || dur_ready
+                    || last_report.elapsed() >= Duration::from_secs(5)
+                {
                     let token = hb_state.lounge_token.lock().clone();
                     let sid = hb_state.sid.lock().clone();
                     let gsid = hb_state.gsessionid.lock().clone();
                     if let (Some(token), Some(sid), Some(gsid)) = (token, sid, gsid) {
-                        report_now_playing(&hb_agent, &hb_state, &hb_secret, &token, &sid, &gsid);
+                        report_now_playing(
+                            &hb_agent,
+                            &hb_state,
+                            &hb_secret,
+                            &token,
+                            &sid,
+                            &gsid,
+                            vid_changed || dur_ready,
+                        );
                         last_vid = snap.video_id;
                         last_paused = Some(snap.paused);
+                        last_buffering = Some(snap.buffering);
+                        last_had_dur = has_dur;
                         last_report = Instant::now();
                     }
                 }
@@ -1199,10 +1334,10 @@ fn run_lounge_worker(state: Arc<SharedState>, mut tx: mpsc::Sender<LoungeCommand
                 }
             }
 
-            if last_state_sync.elapsed() >= Duration::from_secs(4)
+            if last_state_sync.elapsed() >= Duration::from_secs(10)
                 && !state.status.lock().connected_devices.is_empty()
             {
-                report_now_playing(&agent, &state, &screen_secret, &lounge_token, &sid, &gsessionid);
+                report_now_playing(&agent, &state, &screen_secret, &lounge_token, &sid, &gsessionid, false);
                 last_state_sync = Instant::now();
             }
 
