@@ -4,10 +4,12 @@
 //! with 100% original UI, CSS gradients, seasonal/Tết animations, hover dock
 //! effects, Watch Party, notifications, and persistent cookies/login.
 
-use objc2::runtime::{AnyClass, AnyObject, Bool};
-use objc2::{msg_send, sel};
+use crate::apps::AppId;
+use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject};
+use objc2::{define_class, msg_send, sel, ClassType};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::Mutex;
 
 #[link(name = "WebKit", kind = "framework")]
@@ -236,6 +238,100 @@ pub fn go_home() {
                     }
                 }
             }
+        }
+    }
+}
+
+static PICKED_APP_TAG: AtomicIsize = AtomicIsize::new(0);
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "MyTubeNetflimMenuTarget"]
+    struct MenuTarget;
+
+    impl MenuTarget {
+        #[unsafe(method(pickApp:))]
+        fn pick_app(&self, sender: *mut AnyObject) {
+            if !sender.is_null() {
+                let tag: isize = unsafe { msg_send![sender, tag] };
+                PICKED_APP_TAG.store(tag, Ordering::SeqCst);
+            }
+        }
+    }
+);
+
+/// Pops up a native macOS `NSMenu` directly over the `WKWebView` so the `⊞`
+/// App Switcher works identically to MyTube's dropdown without Z-order clipping.
+pub fn popup_app_switcher(window: &gpui_kit::Window, x: f64, y: f64) -> Option<AppId> {
+    let parent = ns_view_ptr(window)?;
+    unsafe {
+        let cls_menu = AnyClass::get(c"NSMenu")?;
+        let cls_item = AnyClass::get(c"NSMenuItem")?;
+
+        let menu: *mut AnyObject = msg_send![cls_menu, new];
+        if menu.is_null() {
+            return None;
+        }
+        let target: *mut AnyObject = msg_send![MenuTarget::class(), new];
+        let empty = NSString::from_str("");
+
+        let add_item = |title: &str, tag: isize, checked: bool| {
+            let ns_title = NSString::from_str(title);
+            let item: *mut AnyObject = msg_send![
+                cls_item,
+                alloc
+            ];
+            let item: *mut AnyObject = msg_send![
+                item,
+                initWithTitle: &*ns_title,
+                action: sel!(pickApp:),
+                keyEquivalent: &*empty
+            ];
+            if !item.is_null() {
+                let _: () = msg_send![item, setTarget: target];
+                let _: () = msg_send![item, setTag: tag];
+                if checked {
+                    let _: () = msg_send![item, setState: 1isize];
+                }
+                let _: () = msg_send![menu, addItem: item];
+                let _: () = msg_send![item, release];
+            }
+        };
+
+        add_item("MyTube", 1, false);
+        add_item("NETFLIM", 2, true);
+        let sep: *mut AnyObject = msg_send![cls_item, separatorItem];
+        if !sep.is_null() {
+            let _: () = msg_send![menu, addItem: sep];
+        }
+        add_item("Màn hình chọn App (Hub)", 3, false);
+
+        let bounds: NSRect = msg_send![parent, bounds];
+        let flipped: Bool = msg_send![parent, isFlipped];
+        let pt_y = if flipped.as_bool() {
+            y
+        } else {
+            (bounds.size.height - y).max(0.0)
+        };
+        let loc = NSPoint::new(x, pt_y);
+
+        PICKED_APP_TAG.store(0, Ordering::SeqCst);
+        let nil: *mut AnyObject = std::ptr::null_mut();
+        let _: Bool = msg_send![
+            menu,
+            popUpMenuPositioningItem: nil,
+            atLocation: loc,
+            inView: parent
+        ];
+
+        let _: () = msg_send![menu, release];
+        let _: () = msg_send![target, release];
+
+        match PICKED_APP_TAG.swap(0, Ordering::SeqCst) {
+            1 => Some(AppId::MyTube),
+            2 => Some(AppId::Netflim),
+            3 => Some(AppId::Hub),
+            _ => None,
         }
     }
 }

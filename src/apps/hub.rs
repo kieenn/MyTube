@@ -46,6 +46,12 @@ impl Render for HubView {
                     .when(!show_traffic_lights, |d| d.pl_4())
                     .pr_4()
                     .window_control_area(WindowControlArea::Drag)
+                    .on_mouse_down(MouseButton::Left, |event, window, cx| {
+                        if event.click_count == 2 {
+                            crate::ui::app::toggle_maximize(window);
+                            cx.stop_propagation();
+                        }
+                    })
                     .child(
                         div()
                             .text_xs()

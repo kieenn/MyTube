@@ -3825,7 +3825,11 @@ impl AppView {
                                         let id = app.id;
                                         let is_cur = id == crate::apps::AppId::MyTube;
                                         MenuItem::new(
-                                            if is_cur { "play" } else { "film" },
+                                            match id {
+                                                crate::apps::AppId::MyTube => "app-mytube",
+                                                crate::apps::AppId::Netflim => "app-netflim",
+                                                crate::apps::AppId::Hub => "layout-grid",
+                                            },
                                             app.name,
                                             move |_, cx| {
                                                 if id != crate::apps::AppId::MyTube {
@@ -5487,7 +5491,7 @@ fn drag_gap(id: &'static str) -> Stateful<Div> {
         .h(rems(3.5))
         .window_control_area(WindowControlArea::Drag)
         .child(control_rect(WindowControlArea::Drag));
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
     let gap = gap.on_mouse_down(MouseButton::Left, |event, window, cx| {
         if event.click_count == 2 {
             toggle_maximize(window);
@@ -5740,8 +5744,32 @@ pub(crate) fn menu_element(window: &Window, cx: &App) -> Option<AnyElement> {
                         .text_sm()
                         .text_color(p.text)
                         .hover(move |s| s.bg(p.hover))
-                        .child(icon(it.icon).size_5().text_color(p.text))
+                        .child(match it.icon {
+                            "app-mytube" => div()
+                                .w_5()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .child(crate::ui::logo(px(15.)))
+                                .into_any_element(),
+                            "app-netflim" => div()
+                                .size_5()
+                                .rounded_md()
+                                .bg(rgb(0xE50914))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .text_xs()
+                                .font_weight(FontWeight::BLACK)
+                                .text_color(rgb(0xffffff))
+                                .child("N")
+                                .into_any_element(),
+                            other => icon(other).size_5().text_color(p.text).into_any_element(),
+                        })
                         .child(div().flex_1().child(it.label.clone()))
+                        .when(it.checked == Some(true), |d| {
+                            d.child(icon("check").size_4().text_color(p.text2))
+                        })
                         .when(it.submenu, |d| d.child(icon("chevron-right").size_4().text_color(p.text2)))
                         .on_click(move |_, window, cx| {
                             cx.set_global(OpenMenu(None));
