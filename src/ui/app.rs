@@ -625,6 +625,9 @@ pub struct WebLoginFlow {
     channel_ready: Arc<std::sync::atomic::AtomicBool>,
     channel_confirmed: Arc<std::sync::atomic::AtomicBool>,
     attempt: u64,
+    profiles: Vec<crate::api::web::BrowserProfile>,
+    importing_profile: Option<String>,
+    browser_flow_active: bool,
 }
 
 pub fn open_web_sign_in(cx: &mut App) {
@@ -745,6 +748,13 @@ fn open_account_menu(pos: Point<Pixels>, window: &mut Window, cx: &mut App) {
             })
             .detach();
         }),
+        if crate::api::web::connected() && !crate::api::web::expired() {
+            MenuItem::new("check", "Đã đồng bộ lịch sử YouTube", |_, cx| open_web_sign_in(cx))
+        } else if crate::api::web::expired() {
+            MenuItem::new("history", "Kết nối lại lịch sử YouTube", |_, cx| open_web_sign_in(cx))
+        } else {
+            MenuItem::new("history", "Kết nối lịch sử & gợi ý YouTube", |_, cx| open_web_sign_in(cx))
+        },
         MenuItem::new("incognito", t("Turn on Incognito"), |_, cx| set_incognito(true, cx)),
         MenuItem::new("log-out", t("Sign out"), |_, cx| sign_out(cx)),
     ];
@@ -2098,22 +2108,10 @@ impl AppView {
                                     return false;
                                 }
                                 let acc = grant.activate();
+                                t.dialog = None;
                                 t.login.code = None;
-                                t.reload_page = true;
+                                t.invalidate_account_feeds();
                                 toast(cx, tf!("Signed in as {0}", acc.name));
-                                if !crate::api::web::connected() {
-                                    t.dialog = Some(Dialog::Confirm {
-                                        title: "Kết nối lịch sử & gợi ý YouTube".into(),
-                                        body: format!(
-                                            "Đã đăng nhập với tên {}. Kết nối thêm phiên trình duyệt YouTube (1 lần duy nhất) để đồng bộ gợi ý Trang chủ, Up next đúng gu của bạn, lịch sử xem và bình luận?",
-                                            acc.name
-                                        ),
-                                        confirm: "Kết nối ngay".into(),
-                                        on_confirm: Arc::new(|_, cx| open_web_sign_in(cx)),
-                                    });
-                                } else {
-                                    t.dialog = None;
-                                }
                                 cx.notify();
                                 true
                             })
@@ -2154,7 +2152,71 @@ impl AppView {
         .detach();
     }
 
+    /// Clears cached home feed & parked tabs so the very next render fetches fresh
+    /// personalized recommendations for the newly signed-in / connected account.
+    fn invalidate_account_feeds(&mut self) {
+        crate::store::kv_set("home_cache", "");
+        for tab in &mut self.tabs {
+            tab.page = None;
+        }
+        self.reload_page = true;
+    }
+
     fn start_web_sign_in(&mut self, cx: &mut Context<Self>) {
+        use std::sync::atomic::Ordering;
+        if let Some(c) = self.web_login.cancel.take() {
+            c.store(true, Ordering::Relaxed);
+        }
+        self.web_login.attempt += 1;
+        self.web_login.error = None;
+        self.web_login.importing_profile = None;
+        self.web_login.browser = crate::api::web::browser_name();
+        let profiles = crate::api::web::list_browser_profiles();
+        if !profiles.is_empty() {
+            self.web_login.profiles = profiles;
+            self.web_login.browser_flow_active = false;
+            self.dialog = Some(Dialog::WebSignIn);
+            cx.notify();
+            return;
+        }
+        self.web_login.profiles.clear();
+        self.start_web_sign_in_browser(cx);
+    }
+
+    fn import_web_profile(&mut self, profile: crate::api::web::BrowserProfile, cx: &mut Context<Self>) {
+        self.web_login.attempt += 1;
+        let attempt = self.web_login.attempt;
+        self.web_login.error = None;
+        self.web_login.importing_profile = Some(format!("{} · {}", profile.browser, profile.label));
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let res = blocking(move || crate::api::web::import_from_browser_profile(&profile)).await;
+            let _ = this.update(cx, |t, cx| {
+                if t.web_login.attempt != attempt {
+                    return;
+                }
+                t.web_login.importing_profile = None;
+                match res {
+                    Ok(name) => {
+                        if matches!(t.dialog, Some(Dialog::WebSignIn)) {
+                            t.dialog = None;
+                        }
+                        t.invalidate_account_feeds();
+                        toast(cx, tf!("Connected as {0}. What you watch now shows in your YouTube history.", name));
+                        super::history::refresh_current(cx, false);
+                        cx.refresh_windows();
+                    }
+                    Err(e) => {
+                        t.web_login.error = Some(crate::ui::friendly_error(&format!("{e:#}")));
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn start_web_sign_in_browser(&mut self, cx: &mut Context<Self>) {
         use std::sync::atomic::{AtomicBool, Ordering};
         if let Some(c) = self.web_login.cancel.take() {
             c.store(true, Ordering::Relaxed);
@@ -2168,6 +2230,8 @@ impl AppView {
         let confirmed = Arc::new(AtomicBool::new(false));
         self.web_login.channel_confirmed = confirmed.clone();
         self.web_login.error = None;
+        self.web_login.importing_profile = None;
+        self.web_login.browser_flow_active = true;
         self.web_login.browser = crate::api::web::browser_name();
         self.dialog = Some(Dialog::WebSignIn);
         cx.notify();
@@ -2206,6 +2270,7 @@ impl AppView {
                         if matches!(t.dialog, Some(Dialog::WebSignIn)) {
                             t.dialog = None;
                         }
+                        t.invalidate_account_feeds();
                         toast(cx, tf!("Connected as {0}. What you watch now shows in your YouTube history.", name));
                         super::history::refresh_current(cx, false);
                         cx.refresh_windows();
@@ -2264,6 +2329,90 @@ impl AppView {
                             .child(pill("wsi-retry", Some("refresh-cw"), "Try again", cx).on_click(cx.listener(|this, _, _, cx| this.start_web_sign_in(cx)))),
                     ),
             );
+        } else if let Some(importing) = &self.web_login.importing_profile {
+            col = col
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(p.text2)
+                        .child(format!("Đang lấy phiên YouTube từ {importing}…")),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(p.text3)
+                        .child("Nếu macOS hiện bảng hỏi quyền Keychain, hãy bấm Cho phép (Allow / Always Allow)."),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(div().flex().items_center().gap_2().child(spinner(cx)).child(div().text_xs().text_color(p.text3).child("Đang đồng bộ…")))
+                        .child(cancel),
+                );
+        } else if !self.web_login.browser_flow_active && !self.web_login.profiles.is_empty() {
+            let mut list = div()
+                .id("wsi-profile-list")
+                .flex()
+                .flex_col()
+                .gap_1p5()
+                .max_h(px(240.))
+                .overflow_y_scroll();
+            for (i, prof) in self.web_login.profiles.iter().enumerate() {
+                let prof_click = prof.clone();
+                let title = format!("{} · {}", prof.browser, prof.label);
+                let subtitle = prof.email.clone();
+                list = list.child(
+                    div()
+                        .id(("wsi-prof", i))
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .px_3()
+                        .py_2()
+                        .rounded_lg()
+                        .bg(p.surface)
+                        .hover(|s| s.bg(p.hover))
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _, _, cx| this.import_web_profile(prof_click.clone(), cx)))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .min_w_0()
+                                .child(div().text_sm().font_weight(FontWeight::MEDIUM).text_color(p.text).truncate().child(title))
+                                .when_some(subtitle, |d, em| d.child(div().text_xs().text_color(p.text3).truncate().child(em))),
+                        )
+                        .child(icon("chevron-right").size_4().text_color(p.text3)),
+                );
+            }
+            let manual_link = div()
+                .id("wsi-manual-browser")
+                .text_xs()
+                .text_color(p.link)
+                .cursor_pointer()
+                .hover(|s| s.underline())
+                .child("Mở cửa sổ đăng nhập mới")
+                .on_click(cx.listener(|this, _, _, cx| this.start_web_sign_in_browser(cx)));
+            col = col
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(p.text2)
+                        .child("Chọn profile trình duyệt đã đăng nhập YouTube (1 chạm, không cần gõ lại mật khẩu):"),
+                )
+                .child(list)
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .child(div().flex().flex_col().gap_1().child(manual_link).child(cookies_link))
+                        .child(cancel),
+                );
         } else if self.web_login.channel_ready.load(Ordering::Relaxed) {
             let confirmed = self.web_login.channel_confirmed.load(Ordering::Relaxed);
             col = col

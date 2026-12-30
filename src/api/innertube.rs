@@ -1324,7 +1324,11 @@ pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo
     if let Some(p) = playlist_id {
         body["playlistId"] = json!(p);
     }
-    let r = call("next", body)?;
+    let r = if crate::api::web::connected() {
+        crate::api::web::web_call("next", body.clone()).or_else(|_| call("next", body))?
+    } else {
+        call("next", body)?
+    };
     let mut w = WatchInfo { id: video_id.to_string(), ..Default::default() };
     let results = r.pointer("/contents/twoColumnWatchNextResults").cloned().unwrap_or(Value::Null);
     if let Some(p) = find(&results, "videoPrimaryInfoRenderer") {
@@ -1402,6 +1406,16 @@ pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo
         let page = collect_items(sr);
         w.related = page.items;
         w.related_continuation = page.continuation;
+    }
+    // When signed in with TV OAuth (without web cookies), personalize "Up next" using
+    // the TV OAuth `next` endpoint so 1-step Sign in already gives account-tailored Up next.
+    if !crate::api::web::connected() && crate::api::auth::signed_in() {
+        if let Ok(tv_rel) = crate::api::auth::related(video_id)
+            && !tv_rel.items.is_empty()
+        {
+            w.related = tv_rel.items;
+            w.related_continuation = tv_rel.continuation;
+        }
     }
     // Comments token
     let mut sections = Vec::new();
@@ -1541,7 +1555,19 @@ mod original_title_tests {
 }
 
 pub fn related_continue(token: &str) -> Result<Page> {
-    let r = call("next", json!({ "continuation": token }))?;
+    let body = json!({ "continuation": token });
+    if crate::api::web::connected() {
+        let r = crate::api::web::web_call("next", body.clone()).or_else(|_| call("next", body))?;
+        return Ok(collect_items(&r));
+    }
+    if crate::api::auth::signed_in() {
+        if let Ok(page) = crate::api::auth::related_continue(token)
+            && !page.items.is_empty()
+        {
+            return Ok(page);
+        }
+    }
+    let r = call("next", body)?;
     Ok(collect_items(&r))
 }
 

@@ -555,6 +555,23 @@ pub fn home() -> Result<Page> {
     Ok(videos(collect_items(&r)))
 }
 
+/// Personalized "Up next" recommendations for a video using the signed-in TV OAuth account.
+pub fn related(video_id: &str) -> Result<Page> {
+    let r = tv_call("next", json!({ "videoId": video_id }))?;
+    let mut page = videos(collect_items(&r));
+    page.items.retain(|i| match i {
+        Item::Video(v) => v.id != video_id,
+        _ => true,
+    });
+    Ok(page)
+}
+
+/// Continuation for personalized TV OAuth "Up next" recommendations.
+pub fn related_continue(token: &str) -> Result<Page> {
+    let r = tv_call("next", json!({ "continuation": token }))?;
+    Ok(videos(collect_items(&r)))
+}
+
 /// Brings the account's recent searches (made on the phone, TV or web) into the
 /// local search history. YouTube offers them as the suggestions for an empty
 /// query when the request is signed in; signed out the list is empty.

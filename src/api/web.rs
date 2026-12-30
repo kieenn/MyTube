@@ -617,7 +617,7 @@ impl Cdp {
 
     /// Asks the browser for its cookies.
     fn cookies(&mut self) -> Result<Vec<Value>> {
-        let v = self.call("Storage.getCookies")?;
+        let v = self.call("Storage.getCookies").or_else(|_| self.call("Network.getAllCookies"))?;
         Ok(v.pointer("/result/cookies").and_then(Value::as_array).cloned().unwrap_or_default())
     }
 
@@ -953,7 +953,7 @@ fn wait_for_browser_exit(child: &mut std::process::Child) {
 /// Waits briefly for Chromium's background/network subprocesses to release the profile
 /// lock after the main browser window closes, so cookies are flushed and readable.
 fn wait_for_profile_release(profile: &std::path::Path) {
-    for _ in 0..35 {
+    for _ in 0..65 {
         if !profile_in_use(profile) {
             return;
         }
@@ -1040,6 +1040,7 @@ fn read_signed_in_profile(exe: &std::path::Path, profile: &std::path::Path, canc
     drop(browser_ends);
     let started = Instant::now();
     let mut found: Option<BTreeMap<String, String>> = None;
+    let mut last_diag = String::new();
     let result = loop {
         std::thread::sleep(Duration::from_millis(500));
         if cancel.load(Ordering::Relaxed) {
@@ -1049,10 +1050,18 @@ fn read_signed_in_profile(exe: &std::path::Path, profile: &std::path::Path, canc
             break Err(anyhow!("The browser closed before the sign-in could be read."));
         }
         if found.is_none() {
-            if let Ok(list) = cdp.cookies() {
-                let cookies = youtube_cookies(&list);
-                if has_login(&cookies) && cookies.contains_key("LOGIN_INFO") {
-                    found = Some(cookies);
+            match cdp.cookies() {
+                Ok(list) => {
+                    let cookies = youtube_cookies(&list);
+                    if has_login(&cookies) {
+                        found = Some(cookies);
+                    } else {
+                        let names: Vec<&str> = cookies.keys().map(String::as_str).collect();
+                        last_diag = format!("youtube cookies: [{}]", names.join(", "));
+                    }
+                }
+                Err(e) => {
+                    last_diag = format!("cdp: {e}");
                 }
             }
         }
@@ -1060,12 +1069,15 @@ fn read_signed_in_profile(exe: &std::path::Path, profile: &std::path::Path, canc
             // the channel picked in the window; the account's default if the page won't say
             match cdp.selected_page_id() {
                 Ok(page_id) => break Ok((cookies.clone(), page_id)),
-                Err(_) if started.elapsed() > Duration::from_secs(25) => break Ok((cookies.clone(), None)),
+                Err(_) if started.elapsed() > Duration::from_secs(20) => break Ok((cookies.clone(), None)),
                 Err(_) => {}
             }
         }
         if started.elapsed() > Duration::from_secs(30) {
-            break Err(anyhow!("Couldn't read the YouTube sign-in from the browser. Try again, or import a cookies.txt file instead."));
+            eprintln!("nettube: read_signed_in_profile timed out ({last_diag})");
+            break Err(anyhow!(
+                "Couldn't read the YouTube sign-in from the browser ({last_diag}). Try again, or import a cookies.txt file instead."
+            ));
         }
     };
     cdp.close_browser();
@@ -1160,6 +1172,315 @@ pub fn import_cookies_txt(path: &std::path::Path) -> Result<String> {
     }
     if cookies.is_empty() {
         return Err(anyhow!("No youtube.com cookies in that file."));
+    }
+    connect(cookies, None)
+}
+
+/// An installed browser profile that NetTube can import a YouTube session from in 1 click
+/// (without opening a separate guest browser window or re-typing Google passwords/2FA).
+#[derive(Clone, Debug)]
+pub struct BrowserProfile {
+    pub browser: String,
+    pub label: String,
+    pub email: Option<String>,
+    pub cookies_path: PathBuf,
+    /// macOS Keychain service name (e.g. `"Chrome Safe Storage"`), or `None` for Firefox.
+    pub keychain_service: Option<String>,
+}
+
+/// Lists installed browser profiles that have a YouTube cookie store on this machine.
+pub fn list_browser_profiles() -> Vec<BrowserProfile> {
+    let mut out = Vec::new();
+    #[cfg(target_os = "macos")]
+    {
+        let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+            return out;
+        };
+        let app_support = home.join("Library/Application Support");
+        let chromium_browsers = [
+            ("Google Chrome", "Google/Chrome", "Chrome Safe Storage"),
+            ("Brave", "BraveSoftware/Brave-Browser", "Brave Safe Storage"),
+            ("Microsoft Edge", "Microsoft Edge", "Microsoft Edge Safe Storage"),
+            ("Vivaldi", "Vivaldi", "Vivaldi Safe Storage"),
+            ("Arc", "Arc/User Data", "Arc Safe Storage"),
+            ("Chromium", "Chromium", "Chromium Safe Storage"),
+        ];
+        for (browser, rel, service) in chromium_browsers {
+            let root = app_support.join(rel);
+            if !root.is_dir() {
+                continue;
+            }
+            let mut entries: Vec<(String, String, Option<String>)> = Vec::new();
+            if let Ok(text) = std::fs::read_to_string(root.join("Local State"))
+                && let Ok(v) = serde_json::from_str::<Value>(&text)
+                && let Some(cache) = v.pointer("/profile/info_cache").and_then(Value::as_object)
+            {
+                for (dir_name, info) in cache {
+                    let name = info
+                        .get("name")
+                        .and_then(Value::as_str)
+                        .filter(|s| !s.trim().is_empty())
+                        .unwrap_or(dir_name)
+                        .to_string();
+                    let email = info
+                        .get("user_name")
+                        .and_then(Value::as_str)
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_string);
+                    entries.push((dir_name.clone(), name, email));
+                }
+            }
+            if entries.is_empty() && root.join("Default/Cookies").is_file() {
+                entries.push(("Default".into(), "Default".into(), None));
+            }
+            entries.sort_by(|a, b| {
+                let a_def = a.0 != "Default";
+                let b_def = b.0 != "Default";
+                a_def.cmp(&b_def).then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
+            });
+            for (dir_name, label, email) in entries {
+                let cookies_path = root.join(&dir_name).join("Cookies");
+                if cookies_path.is_file() {
+                    out.push(BrowserProfile {
+                        browser: browser.into(),
+                        label,
+                        email,
+                        cookies_path,
+                        keychain_service: Some(service.into()),
+                    });
+                }
+            }
+        }
+        // Firefox on macOS (unencrypted cookies.sqlite)
+        let ff_root = app_support.join("Firefox/Profiles");
+        if let Ok(rd) = std::fs::read_dir(&ff_root) {
+            for entry in rd.flatten() {
+                let cookies_path = entry.path().join("cookies.sqlite");
+                if cookies_path.is_file() {
+                    let raw = entry.file_name().to_string_lossy().to_string();
+                    let label = raw.split_once('.').map(|(_, n)| n).unwrap_or(&raw).to_string();
+                    out.push(BrowserProfile {
+                        browser: "Firefox".into(),
+                        label,
+                        email: None,
+                        cookies_path,
+                        keychain_service: None,
+                    });
+                }
+            }
+        }
+    }
+    #[cfg(windows)]
+    {
+        if let Some(appdata) = std::env::var_os("APPDATA").map(PathBuf::from) {
+            let ff_root = appdata.join(r"Mozilla\Firefox\Profiles");
+            if let Ok(rd) = std::fs::read_dir(&ff_root) {
+                for entry in rd.flatten() {
+                    let cookies_path = entry.path().join("cookies.sqlite");
+                    if cookies_path.is_file() {
+                        let raw = entry.file_name().to_string_lossy().to_string();
+                        let label = raw.split_once('.').map(|(_, n)| n).unwrap_or(&raw).to_string();
+                        out.push(BrowserProfile {
+                            browser: "Firefox".into(),
+                            label,
+                            email: None,
+                            cookies_path,
+                            keychain_service: None,
+                        });
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Copies a browser's SQLite cookie DB (plus any `-wal`/`-shm` sidecars) into a temp
+/// directory so reading never locks or interferes with a running browser.
+fn copy_sqlite_to_temp(src: &std::path::Path) -> Result<(PathBuf, PathBuf)> {
+    let dir = std::env::temp_dir().join(format!("nettube-cookies-{}-{:016x}", std::process::id(), rand::random::<u64>()));
+    std::fs::create_dir_all(&dir)?;
+    let file_name = src.file_name().ok_or_else(|| anyhow!("invalid cookies path"))?;
+    let dst = dir.join(file_name);
+    std::fs::copy(src, &dst).context("couldn't copy browser cookie store")?;
+    for suffix in ["-wal", "-shm"] {
+        let mut s = src.as_os_str().to_os_string();
+        s.push(suffix);
+        let sidecar = PathBuf::from(s);
+        if sidecar.is_file() {
+            let mut d = dst.as_os_str().to_os_string();
+            d.push(suffix);
+            let _ = std::fs::copy(&sidecar, PathBuf::from(d));
+        }
+    }
+    Ok((dir, dst))
+}
+
+#[cfg(target_os = "macos")]
+fn macos_decrypt_chromium_cookie(key: &[u8; 16], encrypted: &[u8], meta_version: i64) -> Option<String> {
+    if encrypted.len() <= 3 || &encrypted[..3] != b"v10" {
+        return None;
+    }
+    let ciphertext = &encrypted[3..];
+    if ciphertext.is_empty() {
+        return None;
+    }
+    unsafe extern "C" {
+        fn CCCrypt(
+            op: u32,
+            alg: u32,
+            options: u32,
+            key: *const u8,
+            key_len: usize,
+            iv: *const u8,
+            data_in: *const u8,
+            data_in_len: usize,
+            data_out: *mut u8,
+            data_out_avail: usize,
+            data_out_moved: *mut usize,
+        ) -> i32;
+    }
+    const K_CC_DECRYPT: u32 = 1;
+    const K_CC_ALG_AES128: u32 = 0;
+    const K_CC_OPT_PKCS7: u32 = 1;
+    let iv = [b' '; 16];
+    let mut out = vec![0u8; ciphertext.len() + 16];
+    let mut moved: usize = 0;
+    let status = unsafe {
+        CCCrypt(
+            K_CC_DECRYPT,
+            K_CC_ALG_AES128,
+            K_CC_OPT_PKCS7,
+            key.as_ptr(),
+            key.len(),
+            iv.as_ptr(),
+            ciphertext.as_ptr(),
+            ciphertext.len(),
+            out.as_mut_ptr(),
+            out.len(),
+            &mut moved,
+        )
+    };
+    if status != 0 || moved == 0 {
+        return None;
+    }
+    out.truncate(moved);
+    // Chrome 130+ (cookie DB schema version >= 24) prepends a 32-byte SHA-256 hash of host_key.
+    let slice = if meta_version >= 24 && out.len() >= 32 { &out[32..] } else { &out[..] };
+    std::str::from_utf8(slice).ok().map(str::to_string)
+}
+
+#[cfg(target_os = "macos")]
+fn macos_chromium_key(service: &str) -> Result<[u8; 16]> {
+    let out = std::process::Command::new("security")
+        .args(["find-generic-password", "-w", "-s", service])
+        .output()
+        .context("couldn't query macOS Keychain")?;
+    if !out.status.success() {
+        return Err(anyhow!(
+            "Không thể đọc khóa '{}' từ macOS Keychain (bạn cần bấm Cho phép / Allow trên hộp thoại macOS).",
+            service
+        ));
+    }
+    let password = String::from_utf8_lossy(&out.stdout).trim_end_matches(&['\r', '\n'][..]).to_string();
+    unsafe extern "C" {
+        fn CCKeyDerivationPBKDF(
+            algorithm: u32,
+            password: *const u8,
+            password_len: usize,
+            salt: *const u8,
+            salt_len: usize,
+            prf: u32,
+            rounds: u32,
+            derived_key: *mut u8,
+            derived_key_len: usize,
+        ) -> i32;
+    }
+    const K_CC_PBKDF2: u32 = 2;
+    const K_CC_PRF_HMAC_SHA1: u32 = 1;
+    let salt = b"saltysalt";
+    let mut key = [0u8; 16];
+    let status = unsafe {
+        CCKeyDerivationPBKDF(
+            K_CC_PBKDF2,
+            password.as_ptr(),
+            password.len(),
+            salt.as_ptr(),
+            salt.len(),
+            K_CC_PRF_HMAC_SHA1,
+            1003,
+            key.as_mut_ptr(),
+            key.len(),
+        )
+    };
+    anyhow::ensure!(status == 0, "macOS PBKDF2 key derivation failed");
+    Ok(key)
+}
+
+/// Imports youtube.com cookies from an existing browser profile in 1 click.
+pub fn import_from_browser_profile(profile: &BrowserProfile) -> Result<String> {
+    let (tmp_dir, db_path) = copy_sqlite_to_temp(&profile.cookies_path)?;
+    let res = (|| -> Result<BTreeMap<String, String>> {
+        let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX;
+        let db = rusqlite::Connection::open_with_flags(&db_path, flags).context("couldn't open copied cookie store")?;
+        let mut cookies = BTreeMap::new();
+        if let Some(service) = &profile.keychain_service {
+            #[cfg(target_os = "macos")]
+            {
+                let key = macos_chromium_key(service)?;
+                let meta_version: i64 = db
+                    .query_row("SELECT value FROM meta WHERE key = 'version'", [], |r| r.get::<_, String>(0))
+                    .ok()
+                    .and_then(|s| s.parse().ok())
+                    .unwrap_or(0);
+                let mut stmt = db.prepare(
+                    "SELECT name, value, encrypted_value FROM cookies WHERE host_key IN ('.youtube.com', 'youtube.com', 'www.youtube.com')",
+                )?;
+                let rows = stmt.query_map([], |r| {
+                    Ok((
+                        r.get::<_, String>(0)?,
+                        r.get::<_, String>(1).unwrap_or_default(),
+                        r.get::<_, Vec<u8>>(2).unwrap_or_default(),
+                    ))
+                })?;
+                for row in rows.flatten() {
+                    let (name, plain, enc) = row;
+                    let val = if !plain.is_empty() {
+                        Some(plain)
+                    } else {
+                        macos_decrypt_chromium_cookie(&key, &enc, meta_version)
+                    };
+                    if let Some(v) = val.filter(|v| !v.is_empty()) {
+                        cookies.insert(name, v);
+                    }
+                }
+            }
+            #[cfg(not(target_os = "macos"))]
+            {
+                let _ = service;
+                return Err(anyhow!("Direct Chromium cookie import is only supported on macOS."));
+            }
+        } else {
+            let mut stmt = db.prepare(
+                "SELECT name, value FROM moz_cookies WHERE host IN ('.youtube.com', 'youtube.com', 'www.youtube.com')",
+            )?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+            for (name, val) in rows.flatten() {
+                if !val.is_empty() {
+                    cookies.insert(name, val);
+                }
+            }
+        }
+        Ok(cookies)
+    })();
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    let cookies = res?;
+    if !has_login(&cookies) {
+        return Err(anyhow!(
+            "Profile '{}' chưa đăng nhập YouTube. Hãy chọn profile khác đã đăng nhập youtube.com.",
+            profile.label
+        ));
     }
     connect(cookies, None)
 }
