@@ -3980,6 +3980,7 @@ impl AppView {
         let rem = window.rem_size();
         let roomy = width >= rem * 62.5;
         let wide = width >= rem * 56.;
+        let compact = width < rem * 48.;
         let search_focused = self.search.read(cx).focus_handle(cx).is_focused(window);
         let search_empty = self.search.read(cx).value().is_empty();
         let is_macos = cfg!(target_os = "macos");
@@ -4075,42 +4076,44 @@ impl AppView {
                             .child(crate::ui::logo(px(21.)))
                             .when(wide, |d| d.child(crate::ui::brand_wordmark(cx))),
                     )
-                    .child(div().w(px(1.)).h_5().mx_1().bg(p.border))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_0p5()
+                    .when(!compact, |d| {
+                        d.child(div().w(px(1.)).h_5().mx_1().bg(p.border))
                             .child(
-                                icon_button("back", "arrow-left", cx)
-                                    .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Back")).build(window, cx))
-                                    .when(!can_back, |d| d.opacity(0.35))
-                                    .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap_0p5()
+                                    .child(
+                                        icon_button("back", "arrow-left", cx)
+                                            .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Back")).build(window, cx))
+                                            .when(!can_back, |d| d.opacity(0.35))
+                                            .on_click(cx.listener(|this, _, window, cx| this.back(window, cx))),
+                                    )
+                                    .child(
+                                        icon_button("forward", "arrow-right", cx)
+                                            .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Forward")).build(window, cx))
+                                            .when(!can_forward, |d| d.opacity(0.35))
+                                            .on_click(cx.listener(|this, _, window, cx| this.forward(window, cx))),
+                                    )
+                                    .when(roomy, |d| {
+                                        d.child(
+                                            icon_button("refresh", "rotate-cw", cx)
+                                                .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Refresh")).build(window, cx))
+                                                .on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))),
+                                        )
+                                    })
+                                    .when(roomy, |d| {
+                                        d.child(
+                                            icon_button("new-tab", "plus", cx)
+                                                .tooltip(|window, cx| component::tooltip::Tooltip::new(t("New tab")).build(window, cx))
+                                                .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx))),
+                                        )
+                                    }),
                             )
-                            .child(
-                                icon_button("forward", "arrow-right", cx)
-                                    .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Forward")).build(window, cx))
-                                    .when(!can_forward, |d| d.opacity(0.35))
-                                    .on_click(cx.listener(|this, _, window, cx| this.forward(window, cx))),
-                            )
-                            .when(roomy, |d| {
-                                d.child(
-                                    icon_button("refresh", "rotate-cw", cx)
-                                        .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Refresh")).build(window, cx))
-                                        .on_click(cx.listener(|this, _, window, cx| this.refresh(window, cx))),
-                                )
-                            })
-                            .when(roomy, |d| {
-                                d.child(
-                                    icon_button("new-tab", "plus", cx)
-                                        .tooltip(|window, cx| component::tooltip::Tooltip::new(t("New tab")).build(window, cx))
-                                        .on_click(cx.listener(|this, _, window, cx| this.new_tab(Route::Home, true, window, cx))),
-                                )
-                            }),
-                    ),
+                    }),
             )
             // Native caption hit testing must leave the controls clickable.
-            .child(drag_gap("drag-l").flex_1().min_w(px(12.)))
+            .child(drag_gap("drag-l").flex_1().min_w(px(4.)))
             .child({
                 let box_border = if search_focused {
                     if p.dark { hsla(0., 0., 1., 0.30) } else { hsla(0., 0., 0., 0.32) }
@@ -4132,7 +4135,7 @@ impl AppView {
                     .items_center()
                     // YouTube-width search box that gives way on narrow windows
                     .flex_shrink(1.)
-                    .min_w(px(180.))
+                    .min_w(px(120.))
                     .w(px(580.))
                     .child(
                         // Unified outer pill so the border wraps smoothly around both input and button
@@ -4206,7 +4209,7 @@ impl AppView {
                                     .flex_none()
                                     .items_center()
                                     .justify_center()
-                                    .w(rems(4.))
+                                    .w(if compact { rems(3.) } else { rems(4.) })
                                     .h_full()
                                     .rounded_r_full()
                                     .bg(btn_bg)
@@ -4284,7 +4287,7 @@ impl AppView {
                         )
                     })
             })
-            .child(drag_gap("drag-r").flex_1().min_w(px(12.)))
+            .child(drag_gap("drag-r").flex_1().min_w(px(4.)))
             .child(
                 div()
                     .flex()
@@ -4313,7 +4316,7 @@ impl AppView {
                     )
                     .child(self.account_button(!wide, cx))
                     .when(!is_macos, |d| {
-                        d.child(div().w(px(1.)).h_5().ml_2().mr_1().bg(p.border))
+                        d.when(!compact, |d| d.child(div().w(px(1.)).h_5().ml_2().mr_1().bg(p.border)))
                             .child(window_controls(maximized, cx))
                     }),
             );
