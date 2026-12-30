@@ -4,16 +4,31 @@
 //! with 100% original UI, CSS gradients, seasonal/Tết animations, hover dock
 //! effects, Watch Party, persistent login, and 1-click default-browser Google OAuth.
 
-use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use raw_window_handle::{HandleError, HasWindowHandle, RawWindowHandle, Win32WindowHandle, WindowHandle};
 use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
+use std::num::NonZeroIsize;
 use std::sync::Mutex;
 use std::time::Duration;
 use wry::dpi::{LogicalPosition, LogicalSize};
 use wry::{Rect, WebContext, WebView, WebViewBuilder};
 
 const NETFLIM_URL: &str = "https://netflim.vercel.app";
+
+/// Lightweight wrapper around a Win32 `HWND` implementing `HasWindowHandle` so
+/// `WebViewBuilder::build_as_child` can run on the main STA thread *outside* any
+/// `gpui::App` borrow (preventing GPUI `AppCell` re-entrancy panics while
+/// WebView2 pumps its nested Win32 creation message loop).
+struct RawHwnd(NonZeroIsize);
+
+impl HasWindowHandle for RawHwnd {
+    fn window_handle(&self) -> Result<WindowHandle<'_>, HandleError> {
+        let h = Win32WindowHandle::new(self.0);
+        // SAFETY: `self.0` is the live parent Win32 HWND obtained from GPUI's window.
+        Ok(unsafe { WindowHandle::borrow_raw(RawWindowHandle::Win32(h)) })
+    }
+}
 
 struct WinWebViewHost {
     webview: WebView,
@@ -48,8 +63,9 @@ fn webview_data_dir() -> std::path::PathBuf {
         .join("webview2")
 }
 
-/// Schedules creation (deferred off `Render::render()` so WebView2's nested Win32
-/// message loop never re-enters GPUI's active draw pass) or syncs bounds/visibility.
+/// Schedules creation on the foreground (main STA) executor *outside* any GPUI
+/// `App`/`Window` borrow so WebView2's nested Win32 message loop can never panic
+/// GPUI's `AppCell`, or syncs bounds/visibility on an existing host.
 pub fn show_and_sync(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App, top_inset: f64) {
     if BUSY.with(|b| b.get()) {
         return;
@@ -76,15 +92,25 @@ pub fn show_and_sync(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App, top_
         if CREATE_QUEUED.with(|q| q.replace(true)) {
             return;
         }
-        window.defer(cx, move |window, cx| {
+        cx.spawn(async move |cx| {
+            // Wait one tick so the current WM_PAINT / draw_window finishes completely
+            // and unwinds before WebView2 pumps its Win32 COM initialization loop.
+            cx.background_executor()
+                .timer(Duration::from_millis(16))
+                .await;
             CREATE_QUEUED.with(|q| q.set(false));
-            // If the user already switched away from NETFLIM before the defer ran, skip creating.
-            if crate::apps::active_app(cx) != crate::apps::AppId::Netflim {
+
+            // Check active app & release AppCell borrow BEFORE calling build_as_child!
+            let still_netflim =
+                cx.update(|cx| crate::apps::active_app(cx) == crate::apps::AppId::Netflim);
+            if !still_netflim {
                 return;
             }
-            create_host(window, top_inset);
-            cx.refresh_windows();
-        });
+
+            create_host_raw(hwnd, top_inset, w, h);
+            let _ = cx.update(|cx| cx.refresh_windows());
+        })
+        .detach();
         return;
     }
 
@@ -124,16 +150,13 @@ pub fn show_and_sync(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App, top_
     BUSY.with(|b| b.set(false));
 }
 
-fn create_host(window: &gpui_kit::Window, top_inset: f64) {
+fn create_host_raw(hwnd: isize, top_inset: f64, w: f64, h: f64) {
     if BUSY.with(|b| b.get()) {
         return;
     }
-    let Some(hwnd) = hwnd_of(window) else {
+    let Some(nz_hwnd) = NonZeroIsize::new(hwnd) else {
         return;
     };
-    let vp = window.viewport_size();
-    let w = (f32::from(vp.width) as f64).max(1.0);
-    let h = ((f32::from(vp.height) as f64) - top_inset).max(1.0);
     let bounds_tuple = (0.0, top_inset, w, h);
 
     BUSY.with(|b| b.set(true));
@@ -151,6 +174,7 @@ fn create_host(window: &gpui_kit::Window, top_inset: f64) {
         position: LogicalPosition::new(0.0, top_inset).into(),
         size: LogicalSize::new(w, h).into(),
     };
+    let parent = RawHwnd(nz_hwnd);
     let built = WebViewBuilder::with_web_context(&mut context)
         .with_url(NETFLIM_URL)
         .with_bounds(rect)
@@ -171,7 +195,7 @@ fn create_host(window: &gpui_kit::Window, top_inset: f64) {
             }
             false
         })
-        .build_as_child(window);
+        .build_as_child(&parent);
 
     if let Ok(webview) = built {
         HOST.with(|cell| {
