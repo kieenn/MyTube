@@ -77,21 +77,19 @@ impl Render for HubView {
                         div()
                             .flex()
                             .items_center()
-                            .gap_2p5()
+                            .gap_2()
                             .child(
-                                img(SharedString::from("brand/app-icon.png"))
-                                    .size(px(24.))
-                                    .rounded(px(6.))
+                                img(SharedString::from("brand/nettube-mark.svg"))
+                                    .size(px(26.))
                                     .flex_none(),
                             )
                             .child(
                                 div()
                                     .flex()
                                     .items_baseline()
-                                    .font_family(if cfg!(windows) { "Segoe UI Variable Display" } else { "SF Pro Display" })
-                                    .text_size(px(16.))
-                                    .font_weight(FontWeight::EXTRA_BOLD)
-                                    .child(div().text_color(rgb(0xffffff)).child("Net"))
+                                    .text_size(px(15.5))
+                                    .font_weight(FontWeight::BOLD)
+                                    .child(div().text_color(rgb(0xf4f4f6)).child("Net"))
                                     .child(div().text_color(rgb(0xFF0033)).child("Tube")),
                             ),
                     )
