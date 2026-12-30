@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO="kieenn/MyTube"
+REPO="kieenn/NetTube"
 ARCH="$(uname -m)"
 if [ "$ARCH" != "arm64" ] && [ "$ARCH" != "aarch64" ]; then
   echo "error: NetTube macOS builds currently target Apple Silicon (arm64)." >&2

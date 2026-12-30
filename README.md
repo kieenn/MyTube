@@ -1,77 +1,78 @@
-<p align="center">
-  <img src="assets/logo.png" alt="MyTube" width="112">
-</p>
+<div align="center">
 
-<h1 align="center">MyTube</h1>
+<img src="assets/app-icon.png" alt="NetTube Logo" width="128" height="128" style="border-radius: 28px;" />
 
-<p align="center">
-  A fast, native YouTube desktop client built with Rust, GPUI, and libmpv.<br>
-  No browser, no ads, lightweight memory footprint, and a clean YouTube-inspired desktop UI.
-</p>
+# NetTube
 
-<p align="center">
-  <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20macOS-0078D6" alt="Windows, Linux, and macOS">
-  <img src="https://img.shields.io/github/v/release/kieenn/MyTube?sort=semver&label=release&color=FF0033" alt="Latest release">
-  <img src="https://img.shields.io/badge/built%20with-Rust%20%26%20GPUI-B7410E" alt="Built with Rust & GPUI">
-  <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT license">
-</p>
+**All-in-One Native Desktop Entertainment Suite — MyTube + NETFLIM**
 
-<p align="center">
-  Published by <strong>Mai Nguyen Trung Kien</strong>
-</p>
+Built in **Rust + GPUI** with native `libmpv` playback, YouTube TV Cast, and seamless macOS `WKWebView` integration for NETFLIM.
+
+[![Release](https://img.shields.io/github/v/release/kieenn/NetTube?color=E50914&style=flat-square)](https://github.com/kieenn/NetTube/releases/latest)
+[![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon%20(11%2B)-000000?style=flat-square&logo=apple)](https://github.com/kieenn/NetTube/releases/latest)
+[![License](https://img.shields.io/github/license/kieenn/NetTube?style=flat-square)](LICENSE)
+
+</div>
 
 ---
 
 ## Highlights
 
-- **100% Ad-Free & Native Performance:** Plays video streams directly via `libmpv` with hardware decoding (up to 4K 60fps, AV1/VP9/H.264) and GPU-accelerated GPUI rendering — roughly 2–3× lighter on RAM than Chrome/Edge.
-- **YouTube Premium-Grade Experience (Free):** Background playback, Audio-only mode, Picture-in-Picture, 1080p Enhanced Bitrate, Music Mode, local & YouTube playlists, and video/audio/subtitle downloads (`yt-dlp`).
-- **Clean YouTube-Style Desktop UI:**
-  - Crisp native-vector **MyTube** branding & unified pill search bar (`Ctrl+K` quick focus).
-  - Compact YouTube-style view counts (`▷ 129K`, `▷ 1.2M`), borderless hover cards, quick **Watch later** & **Add to queue** thumbnail hover buttons, and playlist **▶ Play all** overlays.
-  - Authentic YouTube player controls with filled icons, red `4K`/`HD` quality badges, always-visible red scrubber dot, 1-click Ambient Mode toggle, and a compact Mix/Queue panel with scrollbar.
-  - Fast video page loading with hover prefetch caching for both video streams and watch-page metadata.
-- **Privacy & Built-In Enhancements:** SponsorBlock, DeArrow, Return YouTube Dislike, local SQLite history & subscriptions, and optional Google sign-in to sync your YouTube Home, History, Subscriptions, and Playlists.
+- **Modular Multi-App Hub & Instant Switcher (`⊞`)** — Launch into **MyTube** or **NETFLIM** from a clean startup Hub, and switch between apps in one click with a unified floating switcher menu.
+- **MyTube (Native Rust + `libmpv`)**
+  - Ad-free YouTube playback with hardware-accelerated `libmpv` (bundled for macOS 11+ Apple Silicon, no Homebrew required).
+  - **Watch on TV (YouTube Cast)** — Cast videos and playlists straight from the YouTube app on iPhone/Android over Wi-Fi or TV Link Code.
+  - **Music Mode**, Picture-in-Picture, SponsorBlock, DeArrow, Chapters, Quality & Speed controls, Downloads, and Offline History.
+- **NETFLIM (Native macOS `WKWebView`)**
+  - 100% live [`netflim.vercel.app`](https://netflim.vercel.app) experience with full animations, Watch Party, notifications, and EN/VI language support.
+  - **1-Click Browser Google OAuth** — Sign in with your already-logged-in browser session and bounce straight back into NetTube automatically.
+  - Auto-pauses media when switching back to MyTube and remembers your session across restarts.
+- **Native macOS Polish** — Centered squircle Dock icon, native traffic lights alignment, double-click titlebar zoom/restore, and `⌘K` search shortcut.
 
 ---
 
-## Download & Install
+## Installation (macOS — Apple Silicon)
 
-Download the latest release from the [Releases page](https://github.com/kieenn/MyTube/releases):
+### Option 1: One-click `.pkg` Installer *(Recommended)*
+1. Download **`NetTube-1.1.0-macos-arm64.pkg`** from [Releases](https://github.com/kieenn/NetTube/releases/latest).
+2. Right-click the `.pkg` → **Open** → click **Continue** → **Install**.
+3. Open **NetTube** from `/Applications` or Spotlight (`⌘ + Space`).
 
-### macOS (Apple Silicon)
-- **Installer (`MyTube-1.0.0-macos-arm64.pkg` — Recommended):** Double-click to install MyTube directly to **Applications** (`libmpv` is bundled and ready to play — no Terminal or Homebrew needed).
-- **1-Line Terminal Install (no Gatekeeper prompt):**
-  ```bash
-  curl -fsSL https://raw.githubusercontent.com/kieenn/MyTube/main/packaging/macos/install.sh | bash
-  ```
-- **DMG (`MyTube-1.0.0-macos-arm64.dmg`):** Open the DMG and drag **MyTube.app** into **Applications**. If downloaded via browser, run `xattr -cr /Applications/MyTube.app` once.
+> The `.pkg` installer automatically bundles `libmpv` (macOS 11+) and clears quarantine attributes so you don't need Homebrew or Terminal commands.
 
-### Windows (x64)
-- **Installer (`MyTube-1.0.0-setup.exe`):** Double-click to install MyTube with Start Menu & Desktop shortcuts (no admin rights required).
-- **Portable ZIP (`MyTube-1.0.0-windows-x64.zip`):** Extract the entire folder and run `mytube.exe` directly.
-
----
-
-## Building from Source
-
-### Prerequisites
-- [Rust](https://rustup.rs/) (stable toolchain)
-- `libmpv`:
-  - **Windows:** Place `libmpv-2.dll` in `third_party/mpv/libmpv-2.dll` (or next to `mytube.exe`).
-  - **macOS:** `brew install mpv`
-  - **Linux:** Install your distro's `libmpv` development package (e.g. `libmpv-dev` / `mpv`).
-
-### Build & Run
+### Option 2: 1-Line Terminal Install
 ```bash
-cargo run --release
+curl -fsSL https://raw.githubusercontent.com/kieenn/NetTube/main/packaging/macos/install.sh | bash
 ```
 
-The optimized binary is written to `target/release/mytube.exe` (Windows) or `target/release/mytube` (macOS/Linux).
+### Option 3: `.dmg` Disk Image
+Download **`NetTube-1.1.0-macos-arm64.dmg`** from [Releases](https://github.com/kieenn/NetTube/releases/latest) and drag **NetTube.app** into **Applications**.
+If macOS shows a Gatekeeper warning for unsigned apps:
+```bash
+xattr -cr /Applications/NetTube.app
+```
 
 ---
 
-## Credits & License
+## Build from Source (macOS)
 
-- Publisher: **Mai Nguyen Trung Kien** ([@kieenn](https://github.com/kieenn))
-- Based on [Stream Tube Desktop](https://github.com/Avaneesh-Inamdar/Stream-Tube-Desktop), licensed under the [MIT License](LICENSE).
+```bash
+git clone https://github.com/kieenn/NetTube.git
+cd NetTube
+cargo build --release
+./packaging/macos/package.sh
+```
+
+Output installers are written to `dist/`:
+- `dist/NetTube-<version>-macos-arm64.pkg`
+- `dist/NetTube-<version>-macos-arm64.dmg`
+
+---
+
+## Author
+
+- **Mai Nguyen Trung Kien** ([@kieenn](https://github.com/kieenn))
+
+## License
+
+MIT — see [LICENSE](LICENSE).

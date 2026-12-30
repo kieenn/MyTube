@@ -8,9 +8,9 @@ use anyhow::{Context as _, Result, anyhow};
 use serde_json::Value;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-const REPO: &str = "kieenn/MyTube";
+const REPO: &str = "kieenn/NetTube";
 const RELEASE_REPOS: [&str; 1] = [REPO];
-pub const RELEASES_PAGE: &str = "https://github.com/kieenn/MyTube/releases";
+pub const RELEASES_PAGE: &str = "https://github.com/kieenn/NetTube/releases";
 
 #[derive(Clone, Debug)]
 pub struct Release {
@@ -180,7 +180,7 @@ pub fn check_now(manual: bool, cx: &mut App) {
             Ok(None) => {
                 set_status(Status::UpToDate, cx);
                 if manual {
-                    toast(cx, tf!("MyTube {0} is the latest version", current_version()));
+                    toast(cx, tf!("NetTube {0} is the latest version", current_version()));
                 }
             }
             Err(e) => {
