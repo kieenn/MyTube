@@ -57,7 +57,7 @@ impl Render for HubView {
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(hsla(0., 0., 1., 0.48))
-                            .child("MyTube Suite"),
+                            .child("NetTube"),
                     )
                     .child(div().flex_1()),
             )

@@ -159,7 +159,7 @@ fn main() {
                 window_bounds: Some(window_bounds),
                 display_id,
                 titlebar: Some(TitlebarOptions {
-                    title: Some("MyTube".into()),
+                    title: Some("NetTube".into()),
                     appears_transparent: true,
                     traffic_light_position: Some(point(px(14.), px(22.))),
                     ..Default::default()

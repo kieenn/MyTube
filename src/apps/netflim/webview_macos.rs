@@ -16,10 +16,40 @@ use std::sync::Mutex;
 unsafe extern "C" {}
 
 const NETFLIM_URL: &str = "https://netflim.vercel.app";
+const SAFARI_UA: &str =
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "NetTubeWebViewUIDelegate"]
+    struct WebViewUIDelegate;
+
+    impl WebViewUIDelegate {
+        #[unsafe(method(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
+        fn create_webview(
+            &self,
+            webview: *mut AnyObject,
+            _config: *mut AnyObject,
+            nav_action: *mut AnyObject,
+            _features: *mut AnyObject,
+        ) -> *mut AnyObject {
+            if !webview.is_null() && !nav_action.is_null() {
+                unsafe {
+                    let req: *mut AnyObject = msg_send![nav_action, request];
+                    if !req.is_null() {
+                        let _: *mut AnyObject = msg_send![webview, loadRequest: req];
+                    }
+                }
+            }
+            std::ptr::null_mut()
+        }
+    }
+);
 
 struct WebViewHandle {
-    webview: usize, // retained *mut AnyObject (WKWebView)
-    parent: usize,  // *mut AnyObject (NSView)
+    webview: usize,     // retained *mut AnyObject (WKWebView)
+    ui_delegate: usize, // retained *mut AnyObject (WebViewUIDelegate)
+    parent: usize,      // *mut AnyObject (NSView)
     visible: bool,
     last_frame: (f64, f64, f64, f64),
 }
@@ -43,7 +73,7 @@ unsafe fn compute_frame(parent: *mut AnyObject, top_inset: f64) -> NSRect {
     NSRect::new(NSPoint::new(0.0, y), NSSize::new(w, h))
 }
 
-unsafe fn create_webview(parent: *mut AnyObject, frame: NSRect) -> Option<*mut AnyObject> {
+unsafe fn create_webview(parent: *mut AnyObject, frame: NSRect) -> Option<(*mut AnyObject, *mut AnyObject)> {
     let cls_config = AnyClass::get(c"WKWebViewConfiguration")?;
     let cls_webview = AnyClass::get(c"WKWebView")?;
     let cls_url = AnyClass::get(c"NSURL")?;
@@ -73,6 +103,16 @@ unsafe fn create_webview(parent: *mut AnyObject, frame: NSRect) -> Option<*mut A
     let _: () = msg_send![config, release];
     if webview.is_null() {
         return None;
+    }
+
+    // Use standard Safari macOS User-Agent so Google/OAuth login is allowed
+    let ua = NSString::from_str(SAFARI_UA);
+    let _: () = msg_send![webview, setCustomUserAgent: &*ua];
+
+    // Attach UIDelegate so OAuth popups / target="_blank" open inside this WebView
+    let ui_delegate: *mut AnyObject = msg_send![WebViewUIDelegate::class(), new];
+    if !ui_delegate.is_null() {
+        let _: () = msg_send![webview, setUIDelegate: ui_delegate];
     }
 
     // Prevent white flash before the dark #0d0d10 page paints
@@ -106,7 +146,7 @@ unsafe fn create_webview(parent: *mut AnyObject, frame: NSRect) -> Option<*mut A
         }
     }
 
-    Some(webview)
+    Some((webview, ui_delegate))
 }
 
 /// Ensures the NETFLIM `WKWebView` is attached, visible, and positioned below `top_inset`.
@@ -134,10 +174,15 @@ pub fn show_and_sync(window: &gpui_kit::Window, top_inset: f64) {
                 let wv = old.webview as *mut AnyObject;
                 let _: () = msg_send![wv, removeFromSuperview];
                 let _: () = msg_send![wv, release];
+                if old.ui_delegate != 0 {
+                    let del = old.ui_delegate as *mut AnyObject;
+                    let _: () = msg_send![del, release];
+                }
             }
-            if let Some(wv) = create_webview(parent, frame) {
+            if let Some((wv, ui_del)) = create_webview(parent, frame) {
                 *guard = Some(WebViewHandle {
                     webview: wv as usize,
+                    ui_delegate: ui_del as usize,
                     parent: parent as usize,
                     visible: true,
                     last_frame: frame_tuple,

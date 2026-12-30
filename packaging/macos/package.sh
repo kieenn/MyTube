@@ -22,7 +22,7 @@ fi
 
 STAGE_DIR="$ROOT_DIR/target/macos-stage"
 DIST_DIR="$ROOT_DIR/dist"
-APP_DIR="$STAGE_DIR/MyTube.app"
+APP_DIR="$STAGE_DIR/NetTube.app"
 DMG_STAGING="$STAGE_DIR/dmg"
 
 rm -rf "$STAGE_DIR"
@@ -116,17 +116,17 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
   <key>CFBundleDevelopmentRegion</key>
   <string>en</string>
   <key>CFBundleDisplayName</key>
-  <string>MyTube</string>
+  <string>NetTube</string>
   <key>CFBundleExecutable</key>
   <string>mytube</string>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
-  <string>com.kieenn.mytube</string>
+  <string>com.kieenn.nettube</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
-  <string>MyTube</string>
+  <string>NetTube</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>CFBundleShortVersionString</key>
@@ -212,7 +212,7 @@ find "$APP_DIR/Contents/Frameworks" -type f -name '*.dylib' -exec codesign --for
 codesign --force --deep --sign - "$APP_DIR"
 
 # Create DMG
-DMG_NAME="MyTube-${VERSION}-macos-${ARCH_LABEL}.dmg"
+DMG_NAME="NetTube-${VERSION}-macos-${ARCH_LABEL}.dmg"
 DMG_PATH="$DIST_DIR/$DMG_NAME"
 rm -rf "$DMG_STAGING" "$DMG_PATH"
 mkdir -p "$DMG_STAGING"
@@ -220,17 +220,17 @@ cp -R "$APP_DIR" "$DMG_STAGING/"
 ln -s /Applications "$DMG_STAGING/Applications"
 
 hdiutil create \
-  -volname "MyTube ${VERSION}" \
+  -volname "NetTube ${VERSION}" \
   -srcfolder "$DMG_STAGING" \
   -ov -format UDZO \
   "$DMG_PATH"
 
 # Create macOS Installer (.pkg) with postinstall script that clears quarantine
-PKG_NAME="MyTube-${VERSION}-macos-${ARCH_LABEL}.pkg"
+PKG_NAME="NetTube-${VERSION}-macos-${ARCH_LABEL}.pkg"
 PKG_PATH="$DIST_DIR/$PKG_NAME"
 PKG_ROOT="$STAGE_DIR/pkg-root"
 PKG_SCRIPTS="$STAGE_DIR/pkg-scripts"
-COMPONENT_PKG="$STAGE_DIR/MyTube-component.pkg"
+COMPONENT_PKG="$STAGE_DIR/NetTube-component.pkg"
 
 rm -rf "$PKG_ROOT" "$PKG_SCRIPTS" "$COMPONENT_PKG" "$PKG_PATH"
 mkdir -p "$PKG_ROOT/Applications" "$PKG_SCRIPTS"
@@ -238,14 +238,14 @@ cp -R "$APP_DIR" "$PKG_ROOT/Applications/"
 
 cat > "$PKG_SCRIPTS/postinstall" <<'POSTINSTALL'
 #!/bin/sh
-xattr -cr "/Applications/MyTube.app" 2>/dev/null || true
+xattr -cr "/Applications/NetTube.app" 2>/dev/null || true
 exit 0
 POSTINSTALL
 chmod +x "$PKG_SCRIPTS/postinstall"
 
 pkgbuild \
   --root "$PKG_ROOT" \
-  --identifier "com.kieenn.mytube" \
+  --identifier "com.kieenn.nettube" \
   --version "$VERSION" \
   --scripts "$PKG_SCRIPTS" \
   --install-location "/" \
