@@ -75,11 +75,21 @@ enum LoungeCommand {
     Toast(String),
 }
 
+#[derive(Clone, Debug, Default)]
+struct CastQueue {
+    list_id: Option<String>,
+    video_ids: Vec<String>,
+    current_index: usize,
+    active_video_id: Option<String>,
+    switching_until: Option<Instant>,
+}
+
 struct SharedState {
     stopped: AtomicBool,
     refresh_code_req: AtomicBool,
     status: Mutex<TvCastStatus>,
     playback: Mutex<PlaybackSnapshot>,
+    cast_queue: Mutex<CastQueue>,
     lounge_token: Mutex<Option<String>>,
     screen_id: String,
     screen_secret: String,
@@ -189,6 +199,7 @@ pub(crate) fn start(window: AnyWindowHandle, cx: &mut App) {
             error: None,
         }),
         playback: Mutex::new(PlaybackSnapshot::default()),
+        cast_queue: Mutex::new(CastQueue::default()),
         lounge_token: Mutex::new(None),
         screen_id,
         screen_secret,
@@ -609,9 +620,23 @@ fn report_now_playing(
     gsessionid: &str,
 ) {
     let snap = state.playback.lock().clone();
-    let state_code = if snap.video_id.is_none() {
+    let q = state.cast_queue.lock().clone();
+    let switching = q
+        .switching_until
+        .map(|t| Instant::now() < t)
+        .unwrap_or(false);
+
+    // During a track switch, report the requested video as buffering (state=3)
+    // instead of unstarted (-1) so the phone YouTube app keeps the cast session alive.
+    let effective_vid = if switching {
+        q.active_video_id.clone().or_else(|| snap.video_id.clone())
+    } else {
+        snap.video_id.clone().or_else(|| q.active_video_id.clone())
+    };
+
+    let state_code = if effective_vid.is_none() {
         "-1"
-    } else if snap.buffering {
+    } else if switching || snap.buffering {
         "3"
     } else if snap.paused {
         "2"
@@ -619,7 +644,23 @@ fn report_now_playing(
         "1"
     };
 
-    if let Some(vid) = &snap.video_id {
+    let (time_val, dur_val) = if switching && snap.video_id.as_deref() != effective_vid.as_deref() {
+        (0.0, 0.0)
+    } else {
+        (snap.time, snap.duration)
+    };
+
+    if let Some(vid) = &effective_vid {
+        let mut np_params: Vec<(&str, String)> = vec![
+            ("videoId", vid.clone()),
+            ("currentTime", format!("{time_val:.1}")),
+            ("duration", format!("{dur_val:.1}")),
+            ("state", state_code.into()),
+        ];
+        if let Some(lid) = &q.list_id {
+            np_params.push(("listId", lid.clone()));
+            np_params.push(("currentIndex", q.current_index.to_string()));
+        }
         send_lounge_event(
             agent,
             state,
@@ -628,12 +669,7 @@ fn report_now_playing(
             sid,
             gsessionid,
             "nowPlaying",
-            &[
-                ("videoId", vid.clone()),
-                ("currentTime", format!("{:.1}", snap.time)),
-                ("duration", format!("{:.1}", snap.duration)),
-                ("state", state_code.into()),
-            ],
+            &np_params,
         );
     }
     send_lounge_event(
@@ -645,8 +681,8 @@ fn report_now_playing(
         gsessionid,
         "onStateChange",
         &[
-            ("currentTime", format!("{:.1}", snap.time)),
-            ("duration", format!("{:.1}", snap.duration)),
+            ("currentTime", format!("{time_val:.1}")),
+            ("duration", format!("{dur_val:.1}")),
             ("state", state_code.into()),
         ],
     );
@@ -665,6 +701,24 @@ fn report_now_playing(
     );
 }
 
+fn parse_video_ids(obj: &Value) -> Vec<String> {
+    if let Some(s) = obj["videoIds"].as_str() {
+        s.split(',')
+            .map(str::trim)
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+            .collect()
+    } else if let Some(arr) = obj["videoIds"].as_array() {
+        arr.iter()
+            .filter_map(|v| v.as_str())
+            .filter(|id| !id.is_empty())
+            .map(str::to_string)
+            .collect()
+    } else {
+        Vec::new()
+    }
+}
+
 fn handle_lounge_event(
     event_name: &str,
     payload: Option<&Value>,
@@ -677,10 +731,28 @@ fn handle_lounge_event(
     tx: &mut mpsc::Sender<LoungeCommand>,
 ) {
     match event_name {
-        "setPlaylist" => {
+        "setPlaylist" | "setVideo" => {
             if let Some(obj) = payload {
-                let video_id = obj["videoId"].as_str().unwrap_or_default().to_string();
+                let mut video_ids = parse_video_ids(obj);
+                let current_index = obj["currentIndex"]
+                    .as_str()
+                    .and_then(|s| s.parse::<usize>().ok())
+                    .or_else(|| obj["currentIndex"].as_u64().map(|n| n as usize))
+                    .unwrap_or(0);
+                let mut video_id = obj["videoId"].as_str().unwrap_or_default().to_string();
+                if video_id.is_empty() {
+                    if let Some(id) = video_ids.get(current_index).or_else(|| video_ids.first()) {
+                        video_id = id.clone();
+                    }
+                }
                 if !video_id.is_empty() {
+                    if video_ids.is_empty() {
+                        video_ids.push(video_id.clone());
+                    }
+                    let idx = video_ids
+                        .iter()
+                        .position(|id| id == &video_id)
+                        .unwrap_or(current_index.min(video_ids.len().saturating_sub(1)));
                     let list_id = obj["listId"]
                         .as_str()
                         .filter(|s| !s.is_empty())
@@ -690,13 +762,53 @@ fn handle_lounge_event(
                         .and_then(|s| s.parse::<f64>().ok())
                         .or_else(|| obj["currentTime"].as_f64())
                         .filter(|&t| t > 1.0);
+                    {
+                        let mut q = state.cast_queue.lock();
+                        if event_name == "setPlaylist" || list_id.is_some() {
+                            q.list_id = list_id.clone();
+                            q.video_ids = video_ids;
+                            q.current_index = idx;
+                        }
+                        q.active_video_id = Some(video_id.clone());
+                        q.switching_until = Some(Instant::now() + Duration::from_secs(5));
+                    }
                     let _ = tx.try_send(LoungeCommand::SetPlaylist {
                         video_id,
                         list_id,
                         start_time,
                     });
+                    report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
                 }
             }
+        }
+        "addVideo" => {
+            if let Some(vid) = payload.and_then(|o| o["videoId"].as_str()).filter(|s| !s.is_empty()) {
+                state.cast_queue.lock().video_ids.push(vid.to_string());
+            }
+        }
+        "insertVideo" => {
+            if let Some(vid) = payload.and_then(|o| o["videoId"].as_str()).filter(|s| !s.is_empty()) {
+                let mut q = state.cast_queue.lock();
+                let pos = (q.current_index + 1).min(q.video_ids.len());
+                q.video_ids.insert(pos, vid.to_string());
+            }
+        }
+        "removeVideo" => {
+            if let Some(vid) = payload.and_then(|o| o["videoId"].as_str()).filter(|s| !s.is_empty()) {
+                let mut q = state.cast_queue.lock();
+                if let Some(pos) = q.video_ids.iter().position(|id| id == vid) {
+                    q.video_ids.remove(pos);
+                    if pos < q.current_index {
+                        q.current_index = q.current_index.saturating_sub(1);
+                    }
+                }
+            }
+        }
+        "clearPlaylist" => {
+            let mut q = state.cast_queue.lock();
+            q.video_ids.clear();
+            q.current_index = 0;
+            q.list_id = None;
         }
         "play" => {
             let _ = tx.try_send(LoungeCommand::Play);
@@ -729,13 +841,63 @@ fn handle_lounge_event(
             }
         }
         "next" => {
-            let _ = tx.try_send(LoungeCommand::Next);
+            let next_from_cast = {
+                let mut q = state.cast_queue.lock();
+                if q.current_index + 1 < q.video_ids.len() {
+                    q.current_index += 1;
+                    let vid = q.video_ids[q.current_index].clone();
+                    q.active_video_id = Some(vid.clone());
+                    q.switching_until = Some(Instant::now() + Duration::from_secs(5));
+                    Some((vid, q.list_id.clone()))
+                } else {
+                    q.switching_until = Some(Instant::now() + Duration::from_secs(5));
+                    None
+                }
+            };
+            if let Some((video_id, list_id)) = next_from_cast {
+                let _ = tx.try_send(LoungeCommand::SetPlaylist {
+                    video_id,
+                    list_id,
+                    start_time: None,
+                });
+            } else {
+                let _ = tx.try_send(LoungeCommand::Next);
+            }
+            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
         }
         "previous" => {
-            let _ = tx.try_send(LoungeCommand::Previous);
+            let prev_from_cast = {
+                let mut q = state.cast_queue.lock();
+                if q.current_index > 0 && q.current_index - 1 < q.video_ids.len() {
+                    q.current_index -= 1;
+                    let vid = q.video_ids[q.current_index].clone();
+                    q.active_video_id = Some(vid.clone());
+                    q.switching_until = Some(Instant::now() + Duration::from_secs(5));
+                    Some((vid, q.list_id.clone()))
+                } else {
+                    q.switching_until = Some(Instant::now() + Duration::from_secs(5));
+                    None
+                }
+            };
+            if let Some((video_id, list_id)) = prev_from_cast {
+                let _ = tx.try_send(LoungeCommand::SetPlaylist {
+                    video_id,
+                    list_id,
+                    start_time: None,
+                });
+            } else {
+                let _ = tx.try_send(LoungeCommand::Previous);
+            }
+            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
         }
         "stopVideo" => {
+            {
+                let mut q = state.cast_queue.lock();
+                q.active_video_id = None;
+                q.switching_until = None;
+            }
             let _ = tx.try_send(LoungeCommand::StopVideo);
+            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
         }
         "getNowPlaying" => {
             report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
@@ -799,6 +961,49 @@ fn run_lounge_worker(state: Arc<SharedState>, mut tx: mpsc::Sender<LoungeCommand
     let _ = std::thread::Builder::new()
         .name("tv-cast-dial".into())
         .spawn(move || run_dial_and_ssdp(dial_state, dial_screen_id, dial_screen_secret, dial_tx));
+
+    // Background heartbeat thread: keeps the connected phone's YouTube app synced
+    // with current video, playback state, and progress even while long-poll is idle.
+    let hb_state = state.clone();
+    let hb_secret = screen_secret.clone();
+    let _ = std::thread::Builder::new()
+        .name("tv-cast-sync".into())
+        .spawn(move || {
+            let hb_agent = short_agent();
+            let mut last_vid: Option<String> = None;
+            let mut last_paused: Option<bool> = None;
+            let mut last_report = Instant::now();
+            while !hb_state.stopped.load(Ordering::Relaxed) {
+                std::thread::sleep(Duration::from_millis(600));
+                if hb_state.status.lock().connected_devices.is_empty() {
+                    continue;
+                }
+                let snap = hb_state.playback.lock().clone();
+                // Keep cast_queue.active_video_id synced when MyTube advances via autoplay
+                if let Some(vid) = &snap.video_id {
+                    let mut q = hb_state.cast_queue.lock();
+                    if q.active_video_id.as_deref() != Some(vid.as_str()) {
+                        if let Some(idx) = q.video_ids.iter().position(|id| id == vid) {
+                            q.current_index = idx;
+                        }
+                        q.active_video_id = Some(vid.clone());
+                        q.switching_until = None;
+                    }
+                }
+                let changed = last_vid != snap.video_id || last_paused != Some(snap.paused);
+                if changed || last_report.elapsed() >= Duration::from_secs(3) {
+                    let token = hb_state.lounge_token.lock().clone();
+                    let sid = hb_state.sid.lock().clone();
+                    let gsid = hb_state.gsessionid.lock().clone();
+                    if let (Some(token), Some(sid), Some(gsid)) = (token, sid, gsid) {
+                        report_now_playing(&hb_agent, &hb_state, &hb_secret, &token, &sid, &gsid);
+                        last_vid = snap.video_id;
+                        last_paused = Some(snap.paused);
+                        last_report = Instant::now();
+                    }
+                }
+            }
+        });
 
     let mut backoff = Duration::from_secs(2);
 
