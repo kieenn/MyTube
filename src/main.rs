@@ -9,6 +9,7 @@ mod idle_inhibit;
 mod import;
 mod incognito;
 mod lan_cast;
+mod tv_cast;
 mod links;
 mod locale;
 #[cfg(windows)]
@@ -181,6 +182,7 @@ fn main() {
                 #[cfg(target_os = "linux")]
                 mpris::init(cx);
                 taskbar_progress::init(window, cx);
+                tv_cast::auto_start_if_enabled(window.window_handle(), cx);
                 let app = cx.new(|cx| ui::app::AppView::new(window, cx));
                 cx.new(|_| ui::app::Shell::new(app))
             })

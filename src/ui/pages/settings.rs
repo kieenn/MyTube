@@ -798,6 +798,55 @@ impl SettingsPage {
             .child(row("Theme", "", self.choice("theme", &[("dark".to_string(), "Dark"), ("light".to_string(), "Light"), ("system".to_string(), "System")], s.theme.clone(), |s, v| s.theme = v, cx), cx))
             .child(row("Accent color", "Switches, highlights, progress and the seek bar", accent_swatches(s.accent, cx), cx))
             .child(row("Start page", "", self.choice("start", &[("home".to_string(), "Home"), ("subscriptions".to_string(), "Subscriptions"), ("history".to_string(), "History")], s.start_page.clone(), |s, v| s.start_page = v, cx), cx))
+            .child({
+                let tv = crate::tv_cast::status(cx);
+                let desc = if tv.running {
+                    if let Some(err) = &tv.error {
+                        err.clone()
+                    } else {
+                        let code_part = tv
+                            .pairing_code
+                            .as_deref()
+                            .map(|c| format!("TV Code: {c}"))
+                            .unwrap_or_else(|| "Generating TV code…".into());
+                        let dev_part = if !tv.connected_devices.is_empty() {
+                            format!(" • Connected: {}", tv.connected_devices.join(", "))
+                        } else if tv.dial_active {
+                            format!(" • Ready on Wi-Fi as \"{}\"", tv.screen_name)
+                        } else {
+                            String::new()
+                        };
+                        format!("{code_part}{dev_part}")
+                    }
+                } else {
+                    "Cast directly from the YouTube app on your phone (Wi-Fi Cast / Link with TV code)".into()
+                };
+                let ctl = if tv.running {
+                    let mut row_ctl = div().flex().items_center().gap_2();
+                    if let Some(code) = tv.pairing_code.clone() {
+                        row_ctl = row_ctl.child(
+                            pill("tv-cast-copy", Some("copy"), "Copy code", cx)
+                                .on_click(move |_, _, cx| copy_to_clipboard(code.clone(), cx)),
+                        );
+                    }
+                    row_ctl
+                        .child(
+                            pill("tv-cast-refresh", Some("rotate-cw"), "New code", cx)
+                                .on_click(|_, _, cx| crate::tv_cast::refresh_code(cx)),
+                        )
+                        .child(
+                            pill("tv-cast-stop", None, "Stop", cx)
+                                .on_click(|_, _, cx| crate::tv_cast::stop(cx)),
+                        )
+                } else {
+                    div().child(
+                        pill("tv-cast-start", Some("tv"), "Start", cx).on_click(|_, window, cx| {
+                            crate::tv_cast::start(window.window_handle(), cx);
+                        }),
+                    )
+                };
+                row("Watch on TV (YouTube Cast)", &desc, ctl, cx)
+            })
             .child(row(
                 "Cast over LAN",
                 crate::lan_cast::url(cx).unwrap_or("Send a YouTube link from your phone"),
