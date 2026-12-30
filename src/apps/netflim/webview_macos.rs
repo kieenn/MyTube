@@ -33,6 +33,30 @@ const NETFLIM_URL: &str = "https://netflim.vercel.app";
 const SAFARI_UA: &str =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
 
+/// Injects lightweight WebKit-only GPU compositing hints into `netflim.vercel.app`
+/// so card dock hover (`scale`, `translate`, `opacity`) runs purely on the GPU
+/// compositor instead of triggering per-frame CPU `filter`/`box-shadow` repaints.
+const WEBKIT_SMOOTH_HOVER_JS: &str = r##"(function(){
+  if (document.getElementById('nettube-webkit-gpu')) return;
+  var s = document.createElement('style');
+  s.id = 'nettube-webkit-gpu';
+  s.textContent = [
+    '.group\\/card, [class*="group/card"] {',
+    '  -webkit-backface-visibility: hidden;',
+    '  backface-visibility: hidden;',
+    '  -webkit-transform: translateZ(0);',
+    '  transition-property: transform, opacity !important;',
+    '  will-change: transform, opacity;',
+    '}',
+    '.group\\/card img, [class*="group/card"] img {',
+    '  -webkit-backface-visibility: hidden;',
+    '  backface-visibility: hidden;',
+    '  transform: translateZ(0);',
+    '}'
+  ].join('\n');
+  (document.head || document.documentElement).appendChild(s);
+})();"##;
+
 // ───────────────────────── WKUIDelegate & WKNavigationDelegate ─────────────────────────
 
 define_class!(
@@ -425,6 +449,26 @@ unsafe fn create_webview(
     // Allow media autoplay and AirPlay
     let _: () = msg_send![config, setAllowsAirPlayForMediaPlayback: Bool::YES];
     let _: () = msg_send![config, setMediaTypesRequiringUserActionForPlayback: 0usize];
+
+    // Inject WebKit GPU-compositing CSS hints for silky-smooth card dock hover
+    if let Some(cls_script) = AnyClass::get(c"WKUserScript") {
+        let ucc: *mut AnyObject = msg_send![config, userContentController];
+        if !ucc.is_null() {
+            let src = NSString::from_str(WEBKIT_SMOOTH_HOVER_JS);
+            let alloc_s: *mut AnyObject = msg_send![cls_script, alloc];
+            // injectionTime = 1 (WKUserScriptInjectionTimeAtDocumentEnd), forMainFrameOnly = YES
+            let script: *mut AnyObject = msg_send![
+                alloc_s,
+                initWithSource: &*src,
+                injectionTime: 1isize,
+                forMainFrameOnly: Bool::YES
+            ];
+            if !script.is_null() {
+                let _: () = msg_send![ucc, addUserScript: script];
+                let _: () = msg_send![script, release];
+            }
+        }
+    }
 
     // Enable HTML5 fullscreen for video players (macOS 12.3+)
     let prefs: *mut AnyObject = msg_send![config, preferences];
