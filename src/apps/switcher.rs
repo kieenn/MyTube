@@ -36,12 +36,14 @@ pub fn toggle_popup(anchor_in_window: Point<Pixels>, parent: &Window, cx: &mut A
 
     let parent_bounds = parent.window_bounds().get_bounds();
     let display_id = parent.display(cx).map(|d| d.id());
-    let menu_w = px(244.);
-    let menu_h = px(136.);
-    let origin = point(
-        parent_bounds.origin.x + anchor_in_window.x - px(4.),
-        parent_bounds.origin.y + anchor_in_window.y + px(8.),
-    );
+    let menu_w = px(240.);
+    let menu_h = px(130.);
+    let (off_x, off_y) = if cfg!(windows) {
+        (px(10.), px(52.))
+    } else {
+        (anchor_in_window.x - px(4.), anchor_in_window.y + px(8.))
+    };
+    let origin = point(parent_bounds.origin.x + off_x, parent_bounds.origin.y + off_y);
     let bounds = Bounds::new(origin, size(menu_w, menu_h));
 
     let opts = WindowOptions {
@@ -88,6 +90,10 @@ impl Render for SwitcherPopupView {
                 if target != AppId::Netflim {
                     crate::apps::netflim::webview_macos::hide();
                 }
+                #[cfg(target_os = "windows")]
+                if target != AppId::Netflim {
+                    crate::apps::netflim::webview_windows::hide();
+                }
                 if target != AppId::MyTube {
                     player(cx).update(cx, |pl, cx| pl.set_paused(true, cx));
                 }
@@ -98,12 +104,11 @@ impl Render for SwitcherPopupView {
         div()
             .id("unified-app-switcher-popup")
             .size_full()
-            .p_1()
             .child(
                 div()
                     .size_full()
                     .py_2()
-                    .rounded_xl()
+                    .when(cfg!(not(windows)), |d| d.rounded_xl())
                     .bg(p.surface2)
                     .border_1()
                     .border_color(p.border)

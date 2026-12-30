@@ -115,7 +115,7 @@ impl NetflimView {
             load_serial: 0,
             _subs: vec![sub],
         };
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         view.load_current_tab(cx);
         view
     }
@@ -2078,12 +2078,18 @@ impl NetflimView {
 
 impl Render for NetflimView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "windows"))]
         {
             // Match src/main.rs traffic_light_position (14, 22) -> center at y = 28px -> 56px bar
             const BAR_H: f64 = 56.0;
+            #[cfg(target_os = "macos")]
             crate::apps::netflim::webview_macos::show_and_sync(window, BAR_H);
-            let show_traffic_lights = !window.is_fullscreen();
+            #[cfg(target_os = "windows")]
+            {
+                crate::apps::netflim::webview_windows::show_and_sync(window, BAR_H);
+                crate::apps::netflim::webview_windows::poll_oauth();
+            }
+            let show_traffic_lights = cfg!(target_os = "macos") && !window.is_fullscreen();
 
             return div()
                 .size_full()
@@ -2100,7 +2106,7 @@ impl Render for NetflimView {
                         .h(px(BAR_H as f32))
                         .when(show_traffic_lights, |d| d.pl(px(80.)))
                         .when(!show_traffic_lights, |d| d.pl_3())
-                        .pr_3()
+                        .when(cfg!(target_os = "macos"), |d| d.pr_3())
                         .bg(rgb(BG_CANVAS))
                         .border_b_1()
                         .border_color(hsla(0., 0., 1., 0.08))
@@ -2140,7 +2146,10 @@ impl Render for NetflimView {
                                                         .build(window, cx)
                                                 })
                                                 .on_click(|_, _, _| {
+                                                    #[cfg(target_os = "macos")]
                                                     crate::apps::netflim::webview_macos::go_back();
+                                                    #[cfg(target_os = "windows")]
+                                                    crate::apps::netflim::webview_windows::go_back();
                                                 }),
                                         )
                                         .child(
@@ -2150,7 +2159,10 @@ impl Render for NetflimView {
                                                         .build(window, cx)
                                                 })
                                                 .on_click(|_, _, _| {
+                                                    #[cfg(target_os = "macos")]
                                                     crate::apps::netflim::webview_macos::go_forward();
+                                                    #[cfg(target_os = "windows")]
+                                                    crate::apps::netflim::webview_windows::go_forward();
                                                 }),
                                         )
                                         .child(
@@ -2160,12 +2172,15 @@ impl Render for NetflimView {
                                                         .build(window, cx)
                                                 })
                                                 .on_click(|_, _, _| {
+                                                    #[cfg(target_os = "macos")]
                                                     crate::apps::netflim::webview_macos::reload();
+                                                    #[cfg(target_os = "windows")]
+                                                    crate::apps::netflim::webview_windows::reload();
                                                 }),
                                         ),
                                 ),
                         )
-                        // Center window drag region with macOS double-click to zoom/maximize
+                        // Center window drag region with double-click maximize/restore
                         .child(
                             div()
                                 .id("nf-web-drag")
@@ -2179,13 +2194,19 @@ impl Render for NetflimView {
                                         cx.stop_propagation();
                                     }
                                 }),
-                        ),
+                        )
+                        .when(cfg!(windows), |d| {
+                            d.child(crate::ui::app::window_controls_pub(
+                                window.is_maximized(),
+                                cx,
+                            ))
+                        }),
                 )
                 .child(div().flex_1().w_full().bg(rgb(BG_CANVAS)))
                 .into_any_element();
         }
 
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
         {
         let fullscreen = cx.global::<UiState>().fullscreen;
         if fullscreen && self.playing.is_some() {

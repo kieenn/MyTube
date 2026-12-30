@@ -1483,6 +1483,10 @@ impl Render for Shell {
         if active != crate::apps::AppId::Netflim {
             crate::apps::netflim::webview_macos::hide();
         }
+        #[cfg(target_os = "windows")]
+        if active != crate::apps::AppId::Netflim {
+            crate::apps::netflim::webview_windows::hide();
+        }
         if active == crate::apps::AppId::Hub {
             return div()
                 .image_cache(a.images.clone())
@@ -3819,7 +3823,36 @@ impl AppView {
                         icon_button("app-switcher", "layout-grid", cx)
                             .tooltip(|window, cx| component::tooltip::Tooltip::new("Chuyển ứng dụng (MyTube / NETFLIM)").build(window, cx))
                             .on_click(|ev, window, cx| {
-                                crate::apps::switcher::toggle_popup(ev.position(), window, cx);
+                                let mut items: Vec<MenuItem> = crate::apps::REGISTERED_APPS
+                                    .iter()
+                                    .map(|app| {
+                                        let id = app.id;
+                                        let is_cur = id == crate::apps::AppId::MyTube;
+                                        MenuItem::new(
+                                            match id {
+                                                crate::apps::AppId::MyTube => "app-mytube",
+                                                crate::apps::AppId::Netflim => "app-netflim",
+                                                crate::apps::AppId::Hub => "layout-grid",
+                                            },
+                                            app.name,
+                                            move |_, cx| {
+                                                if id != crate::apps::AppId::MyTube {
+                                                    player(cx).update(cx, |p, cx| p.set_paused(true, cx));
+                                                }
+                                                crate::apps::switch_app(id, cx);
+                                            },
+                                        )
+                                        .checked(is_cur)
+                                    })
+                                    .collect();
+                                items.push(
+                                    MenuItem::new("layout-grid", "Màn hình chọn App (Hub)", |_, cx| {
+                                        player(cx).update(cx, |p, cx| p.set_paused(true, cx));
+                                        crate::apps::switch_app(crate::apps::AppId::Hub, cx);
+                                    })
+                                    .divider(true),
+                                );
+                                open_menu(ev.position(), items, window, cx);
                             }),
                     )
                     .child(
@@ -5532,6 +5565,10 @@ fn drag_gap(id: &'static str) -> Stateful<Div> {
         }
     });
     gap
+}
+
+pub(crate) fn window_controls_pub(maximized: bool, cx: &App) -> impl IntoElement {
+    window_controls(maximized, cx)
 }
 
 /// Minimize / maximize / close, drawn in the top bar. The OS handles the clicks
