@@ -1,23 +1,39 @@
 //! Native macOS `WKWebView` host for NETFLIM (`https://netflim.vercel.app`).
 //!
-//! Renders the live `kieenn/web-film` web app directly inside MyTube's window
+//! Renders the live `kieenn/web-film` web app directly inside NetTube's window
 //! with 100% original UI, CSS gradients, seasonal/Tết animations, hover dock
-//! effects, Watch Party, notifications, and persistent cookies/login.
+//! effects, Watch Party, notifications, persistent cookies/login, and 1-click
+//! default-browser Google OAuth (Supabase callback on `127.0.0.1`).
 
 use crate::apps::AppId;
+use block2::Block;
 use objc2::runtime::{AnyClass, AnyObject, Bool, NSObject};
 use objc2::{define_class, msg_send, sel, ClassType};
 use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::io::{BufRead, BufReader, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::Mutex;
+use std::time::Duration;
 
 #[link(name = "WebKit", kind = "framework")]
 unsafe extern "C" {}
 
+unsafe extern "C" {
+    static _dispatch_main_q: std::ffi::c_void;
+    fn dispatch_async_f(
+        queue: *const std::ffi::c_void,
+        context: *mut std::ffi::c_void,
+        work: extern "C" fn(*mut std::ffi::c_void),
+    );
+}
+
 const NETFLIM_URL: &str = "https://netflim.vercel.app";
 const SAFARI_UA: &str =
     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15";
+
+// ───────────────────────── WKUIDelegate & WKNavigationDelegate ─────────────────────────
 
 define_class!(
     #[unsafe(super(NSObject))]
@@ -46,10 +62,274 @@ define_class!(
     }
 );
 
+define_class!(
+    #[unsafe(super(NSObject))]
+    #[name = "NetTubeWebViewNavDelegate"]
+    struct WebViewNavDelegate;
+
+    impl WebViewNavDelegate {
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn decide_policy(
+            &self,
+            _webview: *mut AnyObject,
+            nav_action: *mut AnyObject,
+            decision_handler: &Block<dyn Fn(isize)>,
+        ) {
+            if !nav_action.is_null() {
+                if let Some(url_str) = unsafe { extract_nav_url(nav_action) } {
+                    if url_str.contains(".supabase.co/auth/v1/authorize") {
+                        // Cancel WebView navigation and hand off OAuth to the default browser
+                        // so the user can sign in with 1 click using their existing Google session.
+                        launch_browser_oauth(&url_str);
+                        decision_handler.call((0,)); // WKNavigationActionPolicyCancel
+                        return;
+                    }
+                }
+            }
+            decision_handler.call((1,)); // WKNavigationActionPolicyAllow
+        }
+    }
+);
+
+unsafe fn extract_nav_url(nav_action: *mut AnyObject) -> Option<String> {
+    let req: *mut AnyObject = msg_send![nav_action, request];
+    if req.is_null() {
+        return None;
+    }
+    let url: *mut AnyObject = msg_send![req, URL];
+    if url.is_null() {
+        return None;
+    }
+    let abs: *mut NSString = msg_send![url, absoluteString];
+    if abs.is_null() {
+        return None;
+    }
+    Some((*abs).to_string())
+}
+
+// ───────────────────────── Default-Browser OAuth Callback Flow ─────────────────────────
+
+static PENDING_OAUTH_URL: Mutex<Option<String>> = Mutex::new(None);
+
+extern "C" fn apply_oauth_on_main(_ctx: *mut std::ffi::c_void) {
+    let url = PENDING_OAUTH_URL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
+    let Some(target_url) = url else { return };
+
+    let guard = HOST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(h) = guard.as_ref() {
+        unsafe {
+            let wv = h.webview as *mut AnyObject;
+            if let (Some(cls_url), Some(cls_req)) =
+                (AnyClass::get(c"NSURL"), AnyClass::get(c"NSURLRequest"))
+            {
+                let ns_str = NSString::from_str(&target_url);
+                let ns_url: *mut AnyObject = msg_send![cls_url, URLWithString: &*ns_str];
+                if !ns_url.is_null() {
+                    let req: *mut AnyObject = msg_send![cls_req, requestWithURL: ns_url];
+                    if !req.is_null() {
+                        let _: *mut AnyObject = msg_send![wv, loadRequest: req];
+                    }
+                }
+            }
+            // Bring NetTube back to the foreground automatically
+            if let Some(cls_app) = AnyClass::get(c"NSApplication") {
+                let app: *mut AnyObject = msg_send![cls_app, sharedApplication];
+                if !app.is_null() {
+                    let _: () = msg_send![app, activateIgnoringOtherApps: Bool::YES];
+                }
+            }
+        }
+    }
+}
+
+fn dispatch_oauth_redirect(final_url: String) {
+    *PENDING_OAUTH_URL.lock().unwrap_or_else(|e| e.into_inner()) = Some(final_url);
+    unsafe {
+        dispatch_async_f(
+            std::ptr::addr_of!(_dispatch_main_q),
+            std::ptr::null_mut(),
+            apply_oauth_on_main,
+        );
+    }
+}
+
+fn launch_browser_oauth(original_url: &str) {
+    let Ok(mut parsed) = url::Url::parse(original_url) else {
+        let _ = open::that(original_url);
+        return;
+    };
+
+    let Ok(listener) = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)) else {
+        let _ = open::that(original_url);
+        return;
+    };
+    let port = match listener.local_addr() {
+        Ok(addr) => addr.port(),
+        Err(_) => {
+            let _ = open::that(original_url);
+            return;
+        }
+    };
+    let callback_url = format!("http://127.0.0.1:{port}/auth/callback");
+
+    // Rewrite only `redirect_to` so PKCE `code_challenge`, `provider`, `prompt` remain intact
+    let pairs: Vec<(String, String)> = parsed
+        .query_pairs()
+        .map(|(k, v)| {
+            if k == "redirect_to" {
+                (k.into_owned(), callback_url.clone())
+            } else {
+                (k.into_owned(), v.into_owned())
+            }
+        })
+        .collect();
+    let has_redirect = pairs.iter().any(|(k, _)| k == "redirect_to");
+    {
+        let mut qp = parsed.query_pairs_mut();
+        qp.clear();
+        for (k, v) in &pairs {
+            qp.append_pair(k, v);
+        }
+        if !has_redirect {
+            qp.append_pair("redirect_to", &callback_url);
+        }
+    }
+
+    let browser_url = parsed.to_string();
+
+    // Background thread waits up to 5 minutes for the browser callback (supports both PKCE ?code= and Implicit #access_token=)
+    let _ = std::thread::Builder::new()
+        .name("nettube-oauth-callback".into())
+        .spawn(move || {
+            let _ = listener.set_nonblocking(false);
+            let deadline = std::time::Instant::now() + Duration::from_secs(300);
+            for stream in listener.incoming().flatten() {
+                if std::time::Instant::now() > deadline {
+                    break;
+                }
+                if handle_oauth_http(stream) {
+                    break;
+                }
+            }
+        });
+
+    let _ = open::that(&browser_url);
+}
+
+const SUCCESS_HTML: &str = r#"<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><title>NetTube — Đăng nhập thành công</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d0d10;color:#fff;font-family:-apple-system,BlinkMacSystemFont,sans-serif}
+.card{text-align:center;padding:36px 44px;border-radius:18px;background:#16161b;border:1px solid rgba(255,255,255,.1);box-shadow:0 24px 60px rgba(0,0,0,.6)}
+.badge{display:inline-flex;align-items:center;justify-content:center;width:52px;height:52px;border-radius:14px;background:#E50914;font-weight:900;font-size:24px;margin-bottom:14px}
+h1{font-size:20px;margin:0 0 8px}p{font-size:13px;color:rgba(255,255,255,.65);margin:0}
+</style></head><body><div class="card"><div class="badge">✓</div>
+<h1>Đăng nhập NETFLIM thành công!</h1>
+<p>Đang quay lại ứng dụng NetTube... Bạn có thể đóng tab này.</p>
+</div><script>setTimeout(function(){window.close();},1200);</script></body></html>"#;
+
+const HASH_BRIDGE_HTML: &str = r#"<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><title>NetTube — Đang hoàn tất đăng nhập...</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d0d10;color:#fff;font-family:-apple-system,BlinkMacSystemFont,sans-serif}
+.card{text-align:center;padding:36px 44px;border-radius:18px;background:#16161b;border:1px solid rgba(255,255,255,.1)}
+.badge{display:inline-flex;align-items:center;justify-content:center;width:52px;height:52px;border-radius:14px;background:#E50914;font-weight:900;font-size:24px;margin-bottom:14px}
+h1{font-size:20px;margin:0 0 8px}p{font-size:13px;color:rgba(255,255,255,.65);margin:0}
+</style></head><body><div class="card"><div class="badge">✓</div>
+<h1 id="t">Đang chuyển phiên đăng nhập về NetTube...</h1>
+<p id="s">Vui lòng đợi trong giây lát.</p></div>
+<script>
+(function(){
+  var h = window.location.hash || '';
+  if (h) {
+    fetch('/auth/finish?hash=' + encodeURIComponent(h)).then(function(){
+      document.getElementById('t').textContent = 'Đăng nhập NETFLIM thành công!';
+      document.getElementById('s').textContent = 'Đã quay lại ứng dụng NetTube. Bạn có thể đóng tab này.';
+      setTimeout(function(){ window.close(); }, 1000);
+    });
+  } else {
+    document.getElementById('t').textContent = 'Hoàn tất!';
+    document.getElementById('s').textContent = 'Bạn có thể quay lại NetTube và đóng tab này.';
+  }
+})();
+</script></body></html>"#;
+
+/// Returns `true` when the OAuth callback has been received and dispatched to NetTube.
+fn handle_oauth_http(mut stream: TcpStream) -> bool {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+    let Ok(cloned) = stream.try_clone() else {
+        return false;
+    };
+    let mut reader = BufReader::new(cloned);
+    let mut req_line = String::new();
+    if reader.read_line(&mut req_line).unwrap_or(0) == 0 {
+        return false;
+    }
+    let target = req_line.split_whitespace().nth(1).unwrap_or_default();
+
+    // Case 1: Implicit flow hash forwarded by HASH_BRIDGE_HTML
+    if let Some(q) = target.strip_prefix("/auth/finish?") {
+        let hash = url::form_urlencoded::parse(q.as_bytes())
+            .find(|(k, _)| k == "hash")
+            .map(|(_, v)| v.into_owned())
+            .unwrap_or_default();
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK"
+        );
+        if !hash.is_empty() {
+            let final_url = if hash.starts_with('#') {
+                format!("{NETFLIM_URL}/{hash}")
+            } else {
+                format!("{NETFLIM_URL}/#{hash}")
+            };
+            dispatch_oauth_redirect(final_url);
+            return true;
+        }
+        return false;
+    }
+
+    // Case 2: PKCE flow (`?code=...`) or error query on `/auth/callback`
+    if let Some((_, query)) = target.split_once('?') {
+        if !query.is_empty() {
+            let _ = write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{SUCCESS_HTML}",
+                SUCCESS_HTML.len()
+            );
+            dispatch_oauth_redirect(format!("{NETFLIM_URL}/?{query}"));
+            return true;
+        }
+    }
+
+    // Case 3: Implicit flow (`#access_token=...` is in browser fragment, serve bridge JS)
+    if target.starts_with("/auth/callback") {
+        let _ = write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{HASH_BRIDGE_HTML}",
+            HASH_BRIDGE_HTML.len()
+        );
+        return false;
+    }
+
+    let _ = write!(
+        stream,
+        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+    );
+    false
+}
+
+// ───────────────────────── WKWebView Lifecycle & Controls ─────────────────────────
+
 struct WebViewHandle {
-    webview: usize,     // retained *mut AnyObject (WKWebView)
-    ui_delegate: usize, // retained *mut AnyObject (WebViewUIDelegate)
-    parent: usize,      // *mut AnyObject (NSView)
+    webview: usize,      // retained *mut AnyObject (WKWebView)
+    ui_delegate: usize,  // retained *mut AnyObject (WebViewUIDelegate)
+    nav_delegate: usize, // retained *mut AnyObject (WebViewNavDelegate)
+    parent: usize,       // *mut AnyObject (NSView)
     visible: bool,
     last_frame: (f64, f64, f64, f64),
 }
@@ -73,7 +353,10 @@ unsafe fn compute_frame(parent: *mut AnyObject, top_inset: f64) -> NSRect {
     NSRect::new(NSPoint::new(0.0, y), NSSize::new(w, h))
 }
 
-unsafe fn create_webview(parent: *mut AnyObject, frame: NSRect) -> Option<(*mut AnyObject, *mut AnyObject)> {
+unsafe fn create_webview(
+    parent: *mut AnyObject,
+    frame: NSRect,
+) -> Option<(*mut AnyObject, *mut AnyObject, *mut AnyObject)> {
     let cls_config = AnyClass::get(c"WKWebViewConfiguration")?;
     let cls_webview = AnyClass::get(c"WKWebView")?;
     let cls_url = AnyClass::get(c"NSURL")?;
@@ -105,14 +388,18 @@ unsafe fn create_webview(parent: *mut AnyObject, frame: NSRect) -> Option<(*mut 
         return None;
     }
 
-    // Use standard Safari macOS User-Agent so Google/OAuth login is allowed
+    // Standard Safari macOS User-Agent
     let ua = NSString::from_str(SAFARI_UA);
     let _: () = msg_send![webview, setCustomUserAgent: &*ua];
 
-    // Attach UIDelegate so OAuth popups / target="_blank" open inside this WebView
+    // Attach UIDelegate & NavigationDelegate (for popups + 1-click default-browser OAuth)
     let ui_delegate: *mut AnyObject = msg_send![WebViewUIDelegate::class(), new];
     if !ui_delegate.is_null() {
         let _: () = msg_send![webview, setUIDelegate: ui_delegate];
+    }
+    let nav_delegate: *mut AnyObject = msg_send![WebViewNavDelegate::class(), new];
+    if !nav_delegate.is_null() {
+        let _: () = msg_send![webview, setNavigationDelegate: nav_delegate];
     }
 
     // Prevent white flash before the dark #0d0d10 page paints
@@ -146,7 +433,7 @@ unsafe fn create_webview(parent: *mut AnyObject, frame: NSRect) -> Option<(*mut 
         }
     }
 
-    Some((webview, ui_delegate))
+    Some((webview, ui_delegate, nav_delegate))
 }
 
 /// Ensures the NETFLIM `WKWebView` is attached, visible, and positioned below `top_inset`.
@@ -178,11 +465,16 @@ pub fn show_and_sync(window: &gpui_kit::Window, top_inset: f64) {
                     let del = old.ui_delegate as *mut AnyObject;
                     let _: () = msg_send![del, release];
                 }
+                if old.nav_delegate != 0 {
+                    let del = old.nav_delegate as *mut AnyObject;
+                    let _: () = msg_send![del, release];
+                }
             }
-            if let Some((wv, ui_del)) = create_webview(parent, frame) {
+            if let Some((wv, ui_del, nav_del)) = create_webview(parent, frame) {
                 *guard = Some(WebViewHandle {
                     webview: wv as usize,
                     ui_delegate: ui_del as usize,
+                    nav_delegate: nav_del as usize,
                     parent: parent as usize,
                     visible: true,
                     last_frame: frame_tuple,
@@ -270,10 +562,9 @@ pub fn go_home() {
     if let Some(h) = guard.as_ref() {
         unsafe {
             let wv = h.webview as *mut AnyObject;
-            if let (Some(cls_url), Some(cls_req)) = (
-                AnyClass::get(c"NSURL"),
-                AnyClass::get(c"NSURLRequest"),
-            ) {
+            if let (Some(cls_url), Some(cls_req)) =
+                (AnyClass::get(c"NSURL"), AnyClass::get(c"NSURLRequest"))
+            {
                 let url_str = NSString::from_str(NETFLIM_URL);
                 let ns_url: *mut AnyObject = msg_send![cls_url, URLWithString: &*url_str];
                 if !ns_url.is_null() {
@@ -286,6 +577,8 @@ pub fn go_home() {
         }
     }
 }
+
+// ───────────────────────── Native App Switcher NSMenu ─────────────────────────
 
 static PICKED_APP_TAG: AtomicIsize = AtomicIsize::new(0);
 
@@ -322,10 +615,7 @@ pub fn popup_app_switcher(window: &gpui_kit::Window, x: f64, y: f64) -> Option<A
 
         let add_item = |title: &str, tag: isize, checked: bool| {
             let ns_title = NSString::from_str(title);
-            let item: *mut AnyObject = msg_send![
-                cls_item,
-                alloc
-            ];
+            let item: *mut AnyObject = msg_send![cls_item, alloc];
             let item: *mut AnyObject = msg_send![
                 item,
                 initWithTitle: &*ns_title,
