@@ -172,7 +172,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
   <key>LSApplicationCategoryType</key>
   <string>public.app-category.video</string>
   <key>LSMinimumSystemVersion</key>
-  <string>13.0</string>
+  <string>11.0</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key>
@@ -182,52 +182,65 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
 EOF
 
 # Bundle libmpv.2.dylib and its non-system dylib dependencies
-BREW_PREFIX="$(brew --prefix 2>/dev/null || echo /opt/homebrew)"
-MPV_DYLIB=""
-for candidate in \
-  "$BREW_PREFIX/lib/libmpv.2.dylib" \
-  "/opt/homebrew/lib/libmpv.2.dylib" \
-  "/usr/local/lib/libmpv.2.dylib"; do
-  if [ -f "$candidate" ]; then
-    MPV_DYLIB="$candidate"
-    break
+PREBUILT_MPV_DIR="$ROOT_DIR/third_party/mpv/macos-${ARCH_LABEL}"
+if [ -f "$PREBUILT_MPV_DIR/libmpv.2.dylib" ]; then
+  echo "Bundling prebuilt macOS 11+ libmpv from $PREBUILT_MPV_DIR..."
+  cp -L "$PREBUILT_MPV_DIR/"*.dylib "$APP_DIR/Contents/Frameworks/"
+  chmod 755 "$APP_DIR/Contents/Frameworks/"*.dylib
+  # Ensure both mytube and libmpv resolve @rpath inside Contents/Frameworks without duplicates
+  if ! otool -l "$APP_DIR/Contents/MacOS/mytube" | awk '/cmd LC_RPATH/{f=1;next} f && /path /{print $2; f=0}' | grep -Fxq "@executable_path/../Frameworks"; then
+    install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP_DIR/Contents/MacOS/mytube"
   fi
-done
-
-if [ -n "$MPV_DYLIB" ]; then
-  echo "Bundling libmpv from $MPV_DYLIB..."
-  cp -L "$MPV_DYLIB" "$APP_DIR/Contents/Frameworks/libmpv.2.dylib"
-  chmod 755 "$APP_DIR/Contents/Frameworks/libmpv.2.dylib"
-  install_name_tool -id "@loader_path/libmpv.2.dylib" "$APP_DIR/Contents/Frameworks/libmpv.2.dylib"
-  if command -v dylibbundler >/dev/null 2>&1; then
-    dylibbundler -of -b \
-      -x "$APP_DIR/Contents/Frameworks/libmpv.2.dylib" \
-      -d "$APP_DIR/Contents/Frameworks" \
-      -p "@loader_path/" \
-      -s "$BREW_PREFIX/lib" >/dev/null
-    # macOS 15+ dyld rejects dylibs with duplicate LC_RPATH entries
-    for dylib in "$APP_DIR/Contents/Frameworks/"*.dylib; do
-      [ -f "$dylib" ] || continue
-      rpaths="$(otool -l "$dylib" | awk '/cmd LC_RPATH/{f=1;next} f && /path /{print $2; f=0}')"
-      if [ -n "$rpaths" ]; then
-        dups="$(printf '%s\n' "$rpaths" | sort | uniq -d)"
-        if [ -n "$dups" ]; then
-          while IFS= read -r rp; do
-            [ -n "$rp" ] || continue
-            # Delete all copies, then re-add one clean copy
-            while otool -l "$dylib" | awk '/cmd LC_RPATH/{f=1;next} f && /path /{print $2; f=0}' | grep -Fxq "$rp"; do
-              install_name_tool -delete_rpath "$rp" "$dylib" 2>/dev/null || break
-            done
-            install_name_tool -add_rpath "$rp" "$dylib" 2>/dev/null || true
-          done <<< "$dups"
-        fi
-      fi
-    done
-  else
-    echo "warning: dylibbundler not found; transitive dylibs were not bundled" >&2
+  if ! otool -l "$APP_DIR/Contents/Frameworks/libmpv.2.dylib" | awk '/cmd LC_RPATH/{f=1;next} f && /path /{print $2; f=0}' | grep -Fxq "@loader_path"; then
+    install_name_tool -add_rpath "@loader_path" "$APP_DIR/Contents/Frameworks/libmpv.2.dylib"
   fi
 else
-  echo "warning: libmpv.2.dylib not found; users will need 'brew install mpv'" >&2
+  BREW_PREFIX="$(brew --prefix 2>/dev/null || echo /opt/homebrew)"
+  MPV_DYLIB=""
+  for candidate in \
+    "$BREW_PREFIX/lib/libmpv.2.dylib" \
+    "/opt/homebrew/lib/libmpv.2.dylib" \
+    "/usr/local/lib/libmpv.2.dylib"; do
+    if [ -f "$candidate" ]; then
+      MPV_DYLIB="$candidate"
+      break
+    fi
+  done
+
+  if [ -n "$MPV_DYLIB" ]; then
+    echo "Bundling libmpv from $MPV_DYLIB..."
+    cp -L "$MPV_DYLIB" "$APP_DIR/Contents/Frameworks/libmpv.2.dylib"
+    chmod 755 "$APP_DIR/Contents/Frameworks/libmpv.2.dylib"
+    install_name_tool -id "@loader_path/libmpv.2.dylib" "$APP_DIR/Contents/Frameworks/libmpv.2.dylib"
+    if command -v dylibbundler >/dev/null 2>&1; then
+      dylibbundler -of -b \
+        -x "$APP_DIR/Contents/Frameworks/libmpv.2.dylib" \
+        -d "$APP_DIR/Contents/Frameworks" \
+        -p "@loader_path/" \
+        -s "$BREW_PREFIX/lib" >/dev/null
+      # macOS 15+ dyld rejects dylibs with duplicate LC_RPATH entries
+      for dylib in "$APP_DIR/Contents/Frameworks/"*.dylib; do
+        [ -f "$dylib" ] || continue
+        rpaths="$(otool -l "$dylib" | awk '/cmd LC_RPATH/{f=1;next} f && /path /{print $2; f=0}')"
+        if [ -n "$rpaths" ]; then
+          dups="$(printf '%s\n' "$rpaths" | sort | uniq -d)"
+          if [ -n "$dups" ]; then
+            while IFS= read -r rp; do
+              [ -n "$rp" ] || continue
+              while otool -l "$dylib" | awk '/cmd LC_RPATH/{f=1;next} f && /path /{print $2; f=0}' | grep -Fxq "$rp"; do
+                install_name_tool -delete_rpath "$rp" "$dylib" 2>/dev/null || break
+              done
+              install_name_tool -add_rpath "$rp" "$dylib" 2>/dev/null || true
+            done <<< "$dups"
+          fi
+        fi
+      done
+    else
+      echo "warning: dylibbundler not found; transitive dylibs were not bundled" >&2
+    fi
+  else
+    echo "warning: libmpv.2.dylib not found; users will need 'brew install mpv'" >&2
+  fi
 fi
 
 # Ad-hoc sign all dylibs and the app bundle (required for arm64 macOS)
