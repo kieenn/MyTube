@@ -5387,9 +5387,71 @@ impl Render for AppView {
 
 /// Maximizes, or restores a maximized window.
 pub fn toggle_maximize(window: &mut Window) {
-    if cfg!(any(target_os = "linux", target_os = "macos")) || !window.is_maximized() {
+    #[cfg(target_os = "macos")]
+    {
+        use objc2::msg_send;
+        use objc2::runtime::{AnyObject, Bool};
+        use objc2_foundation::{NSPoint, NSRect, NSSize};
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use std::sync::Mutex;
+
+        static PREV_FRAME: Mutex<Option<NSRect>> = Mutex::new(None);
+
+        if let Ok(h) = HasWindowHandle::window_handle(&*window) {
+            if let RawWindowHandle::AppKit(ak) = h.as_raw() {
+                unsafe {
+                    let ns_view: *mut AnyObject = ak.ns_view.as_ptr().cast();
+                    let ns_win: *mut AnyObject = msg_send![ns_view, window];
+                    if !ns_win.is_null() {
+                        let screen: *mut AnyObject = msg_send![ns_win, screen];
+                        if !screen.is_null() {
+                            let vis: NSRect = msg_send![screen, visibleFrame];
+                            let cur: NSRect = msg_send![ns_win, frame];
+                            let is_max = (cur.size.width - vis.size.width).abs() <= 6.0
+                                && (cur.size.height - vis.size.height).abs() <= 6.0;
+                            let mut saved = PREV_FRAME.lock().unwrap_or_else(|e| e.into_inner());
+                            if is_max {
+                                let target = saved.take().unwrap_or_else(|| {
+                                    let w = (vis.size.width * 0.80).min(1440.0).max(900.0);
+                                    let h = (vis.size.height * 0.82).min(920.0).max(620.0);
+                                    NSRect::new(
+                                        NSPoint::new(
+                                            vis.origin.x + (vis.size.width - w) * 0.5,
+                                            vis.origin.y + (vis.size.height - h) * 0.5,
+                                        ),
+                                        NSSize::new(w, h),
+                                    )
+                                });
+                                let _: () = msg_send![
+                                    ns_win,
+                                    setFrame: target,
+                                    display: Bool::YES,
+                                    animate: Bool::YES
+                                ];
+                            } else {
+                                *saved = Some(cur);
+                                let _: () = msg_send![
+                                    ns_win,
+                                    setFrame: vis,
+                                    display: Bool::YES,
+                                    animate: Bool::YES
+                                ];
+                            }
+                            return;
+                        }
+                    }
+                }
+            }
+        }
         window.zoom_window();
         return;
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        if cfg!(target_os = "linux") || !window.is_maximized() {
+            window.zoom_window();
+            return;
+        }
     }
     #[cfg(windows)]
     {
