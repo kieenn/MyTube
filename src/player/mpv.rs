@@ -209,7 +209,7 @@ fn lib() -> Result<&'static (Library, Fns)> {
         unsafe {
             preload_vulkan_loader();
         }
-        #[cfg(any(windows, target_os = "linux"))]
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         let exe_dir = std::env::current_exe()
             .ok()
             .and_then(|e| e.parent().map(|d| d.to_path_buf()));
@@ -224,6 +224,18 @@ fn lib() -> Result<&'static (Library, Fns)> {
         }
         #[cfg(windows)]
         candidates.push(PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/third_party/mpv/libmpv-2.dll")));
+        #[cfg(target_os = "macos")]
+        {
+            if let Some(d) = &exe_dir {
+                // Bundled inside MyTube.app/Contents/Frameworks/
+                candidates.extend(LIBRARY_NAMES.iter().map(|name| d.join("../Frameworks").join(name)));
+                // Next to the executable
+                candidates.extend(LIBRARY_NAMES.iter().map(|name| d.join(name)));
+            }
+            // Homebrew default library paths (Finder does not set DYLD_FALLBACK_LIBRARY_PATH)
+            candidates.extend(LIBRARY_NAMES.iter().map(|name| PathBuf::from("/opt/homebrew/lib").join(name)));
+            candidates.extend(LIBRARY_NAMES.iter().map(|name| PathBuf::from("/usr/local/lib").join(name)));
+        }
         #[cfg(not(target_os = "linux"))]
         candidates.extend(LIBRARY_NAMES.iter().map(PathBuf::from));
         open_library(candidates)
