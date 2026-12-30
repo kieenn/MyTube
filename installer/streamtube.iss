@@ -1,11 +1,11 @@
-; MyTube installer (Inno Setup 6)
+; NetTube installer (Inno Setup 6)
 ; Build:  ISCC.exe /DAppVersion=1.0.0 installer\streamtube.iss
 ; Needs a release build in target\release and libmpv-2.dll in third_party\mpv.
 
 #ifndef AppVersion
   #define AppVersion "1.0.0"
 #endif
-#define AppName "MyTube"
+#define AppName "NetTube"
 #define AppExe "mytube.exe"
 #define Root ".."
 
@@ -15,9 +15,9 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher=Mai Nguyen Trung Kien
-AppPublisherURL=https://github.com/kieenn/MyTube
-AppSupportURL=https://github.com/kieenn/MyTube/issues
-AppUpdatesURL=https://github.com/kieenn/MyTube/releases
+AppPublisherURL=https://github.com/kieenn/NetTube
+AppSupportURL=https://github.com/kieenn/NetTube/issues
+AppUpdatesURL=https://github.com/kieenn/NetTube/releases
 ; per-user install: no admin prompt, and the in-app updater can replace files
 PrivilegesRequired=lowest
 DefaultDirName={localappdata}\Programs\{#AppName}
@@ -25,7 +25,7 @@ DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 OutputDir={#Root}\dist
-OutputBaseFilename=MyTube-{#AppVersion}-setup
+OutputBaseFilename=NetTube-{#AppVersion}-windows-x64-setup
 SetupIconFile={#Root}\assets\streamtube.ico
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}

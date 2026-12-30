@@ -9,6 +9,7 @@ use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::num::NonZeroIsize;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 use wry::dpi::{LogicalPosition, LogicalSize};
@@ -47,6 +48,7 @@ thread_local! {
 }
 
 static PENDING_OAUTH_URL: Mutex<Option<String>> = Mutex::new(None);
+static HAS_PENDING_OAUTH: AtomicBool = AtomicBool::new(false);
 
 fn hwnd_of(window: &gpui_kit::Window) -> Option<isize> {
     let handle = HasWindowHandle::window_handle(window).ok()?;
@@ -115,10 +117,14 @@ pub fn show_and_sync(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App, top_
     }
 
     // Sync existing host without holding RefCell across WebView2 COM calls.
-    let pending_oauth = PENDING_OAUTH_URL
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .take();
+    let pending_oauth = if HAS_PENDING_OAUTH.swap(false, Ordering::AcqRel) {
+        PENDING_OAUTH_URL
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take()
+    } else {
+        None
+    };
 
     BUSY.with(|b| b.set(true));
     HOST.with(|cell| {
@@ -142,6 +148,9 @@ pub fn show_and_sync(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App, top_
                 }
                 if !host.visible {
                     let _ = host.webview.set_visible(true);
+                    let _ = host.webview.evaluate_script(
+                        "try{document.documentElement.style.animationPlayState='';document.getAnimations().forEach(function(a){try{a.play();}catch(_){}});}catch(_){}",
+                    );
                     host.visible = true;
                 }
             }
@@ -214,8 +223,12 @@ fn create_host_raw(hwnd: isize, top_inset: f64, w: f64, h: f64) {
 }
 
 /// Polls for any completed browser OAuth callback and loads it into `WebView2`.
+/// Uses a lock-free atomic check so steady-state frames incur zero mutex overhead.
 pub fn poll_oauth() {
-    if BUSY.with(|b| b.get()) {
+    if !HAS_PENDING_OAUTH.load(Ordering::Acquire) || BUSY.with(|b| b.get()) {
+        return;
+    }
+    if !HAS_PENDING_OAUTH.swap(false, Ordering::AcqRel) {
         return;
     }
     let pending = PENDING_OAUTH_URL
@@ -235,8 +248,8 @@ pub fn poll_oauth() {
     }
 }
 
-/// Hides the NETFLIM `WebView2` and pauses playing HTML5 media when switching
-/// back to MyTube or App Hub.
+/// Hides the NETFLIM `WebView2`, pauses playing HTML5 media, and suspends CSS
+/// animations so WebView2 uses minimal CPU/GPU while in MyTube or App Hub.
 pub fn hide() {
     if BUSY.with(|b| b.get()) {
         return;
@@ -247,7 +260,7 @@ pub fn hide() {
             if let Some(host) = slot.as_mut() {
                 if host.visible {
                     let _ = host.webview.evaluate_script(
-                        "document.querySelectorAll('video,audio').forEach(function(e){try{e.pause();}catch(_){}});",
+                        "try{document.querySelectorAll('video,audio').forEach(function(e){try{e.pause();}catch(_){}});document.documentElement.style.animationPlayState='paused';document.getAnimations().forEach(function(a){try{a.pause();}catch(_){}});}catch(_){}",
                     );
                     let _ = host.webview.set_visible(false);
                     host.visible = false;
@@ -457,6 +470,7 @@ fn handle_oauth_http(mut stream: TcpStream) -> bool {
                 format!("{NETFLIM_URL}/?nettube_auth={ts}#{hash}")
             };
             *PENDING_OAUTH_URL.lock().unwrap_or_else(|e| e.into_inner()) = Some(final_url);
+            HAS_PENDING_OAUTH.store(true, Ordering::Release);
             return true;
         }
         return false;
@@ -471,6 +485,7 @@ fn handle_oauth_http(mut stream: TcpStream) -> bool {
             );
             *PENDING_OAUTH_URL.lock().unwrap_or_else(|e| e.into_inner()) =
                 Some(format!("{NETFLIM_URL}/?{query}"));
+            HAS_PENDING_OAUTH.store(true, Ordering::Release);
             return true;
         }
     }
