@@ -2278,6 +2278,7 @@ impl AppView {
                         }))),
                 ));
         } else {
+            let confirmed = self.web_login.channel_confirmed.load(Ordering::Relaxed);
             col = col
                 .child(
                     div()
@@ -2291,13 +2292,7 @@ impl AppView {
                             div()
                                 .text_xs()
                                 .text_color(p.text3)
-                                .child(t("Videos you watch in Stream Tube then show in your YouTube history, and your phone and TV resume them where you stopped. The window uses its own empty profile, which is deleted afterwards.")),
-                        )
-                        .child(
-                            div()
-                                .text_xs()
-                                .text_color(p.text3)
-                                .child(t("If Google says the browser or app may not be secure, use a cookies.txt file exported from a browser where you're signed in.")),
+                                .child("Sau khi đăng nhập xong và thấy trang chủ YouTube, bấm \"Đã đăng nhập xong\" bên dưới (hoặc đóng cửa sổ trình duyệt). Video bạn xem trong NetTube sẽ đồng bộ lịch sử & gợi ý Trang chủ."),
                         ),
                 )
                 .child(
@@ -2305,8 +2300,33 @@ impl AppView {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(div().flex().items_center().gap_2().child(spinner(cx)).child(div().text_xs().text_color(p.text3).child(t("Waiting for sign-in…"))))
-                        .child(cancel),
+                        .gap_2()
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(spinner(cx))
+                                .child(div().text_xs().text_color(p.text3).child(if confirmed { "Đang đồng bộ…" } else { "Đang chờ đăng nhập…" })),
+                        )
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .child(cancel)
+                                .child(
+                                    pill("wsi-done", None, if confirmed { "Đang đồng bộ…" } else { "Đã đăng nhập xong" }, cx)
+                                        .bg(rgb(0xcc0000))
+                                        .text_color(white())
+                                        .when(!confirmed, |button| {
+                                            button.on_click(cx.listener(|this, _, _, cx| {
+                                                this.web_login.channel_confirmed.store(true, Ordering::Relaxed);
+                                                cx.notify();
+                                            }))
+                                        }),
+                                ),
+                        ),
                 )
                 .child(cookies_link);
         }

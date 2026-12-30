@@ -24,7 +24,10 @@ use std::time::{Duration, Instant};
 /// calls prefer `reporting::web_client_version()`.
 pub(super) const WEB_VERSION: &str = "2.20261125.00.00";
 const ORIGIN: &str = "https://www.youtube.com";
-const SIGN_IN_URL: &str = "https://accounts.google.com/ServiceLogin?service=youtube&uilel=3&passive=true&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Ddesktop%26next%3Dhttps%253A%252F%252Fwww.youtube.com%252F";
+// Start on youtube.com itself so YouTube sets its initial cookies before redirecting to
+// accounts.google.com — jumping straight to ServiceLogin on an empty profile often lands
+// on YouTube's "There was an issue signing you into YouTube" error page.
+const SIGN_IN_URL: &str = "https://www.youtube.com/signin?action_handle_signin=true&app=desktop&next=https%3A%2F%2Fwww.youtube.com%2F";
 
 #[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
 struct Session {
@@ -706,6 +709,7 @@ fn sign_in_args(profile: &std::path::Path) -> Vec<String> {
         "--no-first-run".into(),
         "--no-default-browser-check".into(),
         "--disable-sync".into(),
+        "--disable-features=SignInProfileCreation,UnoDesktop".into(),
     ];
     // the window and the headless copy must encrypt cookies with the same key
     #[cfg(target_os = "linux")]
@@ -819,14 +823,14 @@ fn sign_in_window(exe: &std::path::Path, profile: &std::path::Path, cancel: &Ato
         if cancel.load(Ordering::Relaxed) {
             break Err(anyhow!("cancelled"));
         }
+        if confirmed.load(Ordering::Relaxed) {
+            break Ok(());
+        }
         let signed_in = profile_has_login(profile);
         // On Windows, Chromium locks Default/Network/Cookies exclusively while running (#348),
         // so fall back to detecting that the empty sign-in profile has reached youtube.com.
         if signed_in || profile_reached_youtube(profile) {
             ready.store(true, Ordering::Relaxed);
-            if confirmed.load(Ordering::Relaxed) {
-                break Ok(());
-            }
         }
         if !detached {
             if let Ok(Some(_)) = child.try_wait() {
