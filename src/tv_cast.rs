@@ -758,8 +758,14 @@ fn handle_lounge_event(
     tx: &mut mpsc::Sender<LoungeCommand>,
 ) {
     match event_name {
-        "setPlaylist" | "setVideo" => {
+        "setPlaylist" | "setVideo" | "updatePlaylist" => {
             if let Some(obj) = payload {
+                {
+                    let mut st = state.status.lock();
+                    if st.connected_devices.is_empty() {
+                        st.connected_devices.push("YouTube App".into());
+                    }
+                }
                 let mut video_ids = parse_video_ids(obj);
                 let current_index = obj["currentIndex"]
                     .as_str()
@@ -932,6 +938,43 @@ fn handle_lounge_event(
         }
         "getNowPlaying" => {
             report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
+        }
+        "remoteConnected" => {
+            let name = payload
+                .and_then(|o| o["name"].as_str())
+                .filter(|s| !s.is_empty())
+                .unwrap_or("Phone")
+                .to_string();
+            let added = {
+                let mut st = state.status.lock();
+                st.connected_devices.retain(|n| n != "YouTube App");
+                if !st.connected_devices.contains(&name) {
+                    st.connected_devices.push(name.clone());
+                    true
+                } else {
+                    false
+                }
+            };
+            if added {
+                let _ = tx.try_send(LoungeCommand::Toast(format!("Connected: {name}")));
+            } else {
+                let _ = tx.try_send(LoungeCommand::StatusChanged);
+            }
+            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
+        }
+        "remoteDisconnected" => {
+            let name = payload
+                .and_then(|o| o["name"].as_str())
+                .unwrap_or_default();
+            {
+                let mut st = state.status.lock();
+                if !name.is_empty() {
+                    st.connected_devices.retain(|n| n != name);
+                } else {
+                    st.connected_devices.clear();
+                }
+            }
+            let _ = tx.try_send(LoungeCommand::StatusChanged);
         }
         "loungeStatus" => {
             if let Some(obj) = payload {
@@ -1108,8 +1151,10 @@ fn run_lounge_worker(state: Arc<SharedState>, mut tx: mpsc::Sender<LoungeCommand
             };
 
         let mut last_state_sync = Instant::now();
+        let mut consecutive_poll_errs = 0u32;
 
-        // Long-poll loop
+        // Long-poll loop — keep the SAME SID/gsessionid across normal timeouts/EOF
+        // so connected phones are never kicked off the Lounge session!
         while !state.stopped.load(Ordering::Relaxed) {
             if state.refresh_code_req.swap(false, Ordering::Relaxed) {
                 if let Ok(code) = fetch_pairing_code(
@@ -1156,8 +1201,23 @@ fn run_lounge_worker(state: Arc<SharedState>, mut tx: mpsc::Sender<LoungeCommand
                 .header("Origin", "https://www.youtube.com")
                 .call()
             {
-                Ok(r) => r,
-                Err(_) => break,
+                Ok(r) => {
+                    consecutive_poll_errs = 0;
+                    r
+                }
+                Err(ureq::Error::Timeout(_)) => {
+                    // Normal idle long-poll timeout: stay on the same SID!
+                    consecutive_poll_errs = 0;
+                    continue;
+                }
+                Err(_) => {
+                    consecutive_poll_errs += 1;
+                    if consecutive_poll_errs >= 3 {
+                        break;
+                    }
+                    sleep_interruptible(&state.stopped, Duration::from_secs(1));
+                    continue;
+                }
             };
 
             let status_code = resp.status().as_u16();
