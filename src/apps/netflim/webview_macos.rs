@@ -44,14 +44,8 @@ const WEBKIT_SMOOTH_HOVER_JS: &str = r##"(function(){
     '.group\\/card, [class*="group/card"] {',
     '  -webkit-backface-visibility: hidden;',
     '  backface-visibility: hidden;',
-    '  -webkit-transform: translateZ(0);',
     '  transition-property: transform, opacity !important;',
     '  will-change: transform, opacity;',
-    '}',
-    '.group\\/card img, [class*="group/card"] img {',
-    '  -webkit-backface-visibility: hidden;',
-    '  backface-visibility: hidden;',
-    '  transform: translateZ(0);',
     '}'
   ].join('\n');
   (document.head || document.documentElement).appendChild(s);
