@@ -14,7 +14,7 @@ case "$ARCH" in
   *)             ARCH_LABEL="$ARCH" ;;
 esac
 
-BIN_PATH="$ROOT_DIR/target/release/mytube"
+BIN_PATH="$ROOT_DIR/target/release/nettube"
 if [ ! -f "$BIN_PATH" ]; then
   echo "error: release binary not found at $BIN_PATH (run 'cargo build --release' first)" >&2
   exit 1
@@ -28,8 +28,8 @@ DMG_STAGING="$STAGE_DIR/dmg"
 rm -rf "$STAGE_DIR"
 mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources" "$APP_DIR/Contents/Frameworks" "$DIST_DIR"
 
-cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/mytube"
-chmod +x "$APP_DIR/Contents/MacOS/mytube"
+cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/nettube"
+chmod +x "$APP_DIR/Contents/MacOS/nettube"
 
 # Generate crisp, centered 1024x1024 macOS AppIcon.icns from assets/app-icon.png
 ICONSET_DIR="$STAGE_DIR/AppIcon.iconset"
@@ -118,7 +118,7 @@ cat > "$APP_DIR/Contents/Info.plist" <<EOF
   <key>CFBundleDisplayName</key>
   <string>NetTube</string>
   <key>CFBundleExecutable</key>
-  <string>mytube</string>
+  <string>nettube</string>
   <key>CFBundleIconFile</key>
   <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
@@ -151,9 +151,9 @@ if [ -f "$PREBUILT_MPV_DIR/libmpv.2.dylib" ]; then
   echo "Bundling prebuilt macOS 11+ libmpv from $PREBUILT_MPV_DIR..."
   cp -L "$PREBUILT_MPV_DIR/"*.dylib "$APP_DIR/Contents/Frameworks/"
   chmod 755 "$APP_DIR/Contents/Frameworks/"*.dylib
-  # Ensure both mytube and libmpv resolve @rpath inside Contents/Frameworks without duplicates
-  if ! otool -l "$APP_DIR/Contents/MacOS/mytube" | awk '/cmd LC_RPATH/{f=1;next} f && /path /{print $2; f=0}' | grep -Fxq "@executable_path/../Frameworks"; then
-    install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP_DIR/Contents/MacOS/mytube"
+  # Ensure both nettube and libmpv resolve @rpath inside Contents/Frameworks without duplicates
+  if ! otool -l "$APP_DIR/Contents/MacOS/nettube" | awk '/cmd LC_RPATH/{f=1;next} f && /path /{print $2; f=0}' | grep -Fxq "@executable_path/../Frameworks"; then
+    install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP_DIR/Contents/MacOS/nettube"
   fi
   if ! otool -l "$APP_DIR/Contents/Frameworks/libmpv.2.dylib" | awk '/cmd LC_RPATH/{f=1;next} f && /path /{print $2; f=0}' | grep -Fxq "@loader_path"; then
     install_name_tool -add_rpath "@loader_path" "$APP_DIR/Contents/Frameworks/libmpv.2.dylib"

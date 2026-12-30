@@ -6,7 +6,7 @@
   #define AppVersion "1.0.0"
 #endif
 #define AppName "NetTube"
-#define AppExe "mytube.exe"
+#define AppExe "nettube.exe"
 #define Root ".."
 
 [Setup]
@@ -62,8 +62,8 @@ Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"; Check: not IsP
 Name: "{userdesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; Tasks: desktopicon; Check: not IsPortableUpdate
 
 [Registry]
-; streamtube:// links open MyTube
-Root: HKCU; Subkey: "Software\Classes\streamtube"; ValueType: string; ValueName: ""; ValueData: "URL:MyTube"; Flags: uninsdeletekey; Check: not IsPortableUpdate
+; streamtube:// links open NetTube
+Root: HKCU; Subkey: "Software\Classes\streamtube"; ValueType: string; ValueName: ""; ValueData: "URL:NetTube"; Flags: uninsdeletekey; Check: not IsPortableUpdate
 Root: HKCU; Subkey: "Software\Classes\streamtube"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""; Check: not IsPortableUpdate
 Root: HKCU; Subkey: "Software\Classes\streamtube\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\{#AppExe},0"; Check: not IsPortableUpdate
 Root: HKCU; Subkey: "Software\Classes\streamtube\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""; Check: not IsPortableUpdate
@@ -94,5 +94,5 @@ begin
      not FileExists(AppDir + '{#AppExe}') or
      not FileExists(AppDir + 'libmpv-2.dll') or
      (not FileExists(AppDir + 'streamtube.portable') and not FileExists(AppDir + 'README.md')) then
-    Result := 'Select the folder containing your extracted MyTube portable copy.';
+    Result := 'Select the folder containing your extracted NetTube portable copy.';
 end;

@@ -8,7 +8,7 @@ repository = "https://github.com/kieenn/NetTube"
 license = "MIT"
 
 [[bin]]
-name = "mytube"
+name = "nettube"
 path = "src/main.rs"
 
 [dependencies]

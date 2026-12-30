@@ -104,7 +104,7 @@ jobs:
             gh release upload "$TAG" dist/* --clobber
           else
             gh release create "$TAG" dist/* --draft --verify-tag "${pre[@]}" \
-              --title "MyTube $VERSION" --generate-notes
+              --title "NetTube $VERSION" --generate-notes
           fi
 
           {
