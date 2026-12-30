@@ -2292,7 +2292,7 @@ impl AppView {
                             div()
                                 .text_xs()
                                 .text_color(p.text3)
-                                .child("Sau khi đăng nhập xong và thấy trang chủ YouTube, bấm \"Đã đăng nhập xong\" bên dưới (hoặc đóng cửa sổ trình duyệt). Video bạn xem trong NetTube sẽ đồng bộ lịch sử & gợi ý Trang chủ."),
+                                .child("Sau khi đăng nhập xong và thấy trang chủ YouTube, bấm \"Đã xong\" bên dưới (hoặc đóng cửa sổ trình duyệt). Video bạn xem trong NetTube sẽ đồng bộ lịch sử & gợi ý Trang chủ."),
                         ),
                 )
                 .child(
@@ -2307,7 +2307,7 @@ impl AppView {
                                 .items_center()
                                 .gap_2()
                                 .child(spinner(cx))
-                                .child(div().text_xs().text_color(p.text3).child(if confirmed { "Đang đồng bộ…" } else { "Đang chờ đăng nhập…" })),
+                                .child(div().text_xs().text_color(p.text3).child(if confirmed { "Đang đồng bộ…" } else { "Đang chờ…" })),
                         )
                         .child(
                             div()
@@ -2316,7 +2316,7 @@ impl AppView {
                                 .gap_2()
                                 .child(cancel)
                                 .child(
-                                    pill("wsi-done", None, if confirmed { "Đang đồng bộ…" } else { "Đã đăng nhập xong" }, cx)
+                                    pill("wsi-done", None, if confirmed { "Đang đồng bộ…" } else { "Đã xong" }, cx)
                                         .bg(rgb(0xcc0000))
                                         .text_color(white())
                                         .when(!confirmed, |button| {

@@ -886,9 +886,24 @@ fn sign_in_window(exe: &std::path::Path, profile: &std::path::Path, cancel: &Ato
 fn close_detached_profile(profile: &std::path::Path) {
     #[cfg(unix)]
     {
+        // Chromium's `SingletonLock` symlink points to `<hostname>-<pid>`. Sending SIGTERM
+        // directly to that exact browser PID cleanly closes the window, flushes cookies,
+        // and removes `SingletonLock` without touching the user's main Chrome instance.
+        if let Ok(target) = std::fs::read_link(profile.join("SingletonLock"))
+            && let Some(pid) = target.to_string_lossy().rsplit('-').next()
+            && !pid.is_empty()
+            && pid.chars().all(|c| c.is_ascii_digit())
+        {
+            let _ = std::process::Command::new("kill")
+                .args(["-TERM", pid])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status();
+            return;
+        }
         let marker = format!("--user-data-dir={}", profile.display());
         let _ = std::process::Command::new("pkill")
-            .args(["-TERM", "-f", &marker])
+            .args(["-TERM", "-f", "--", &marker])
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
             .status();
