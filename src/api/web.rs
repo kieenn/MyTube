@@ -700,19 +700,60 @@ pub fn browser_sign_in(cancel: Arc<AtomicBool>, ready: Arc<AtomicBool>, confirme
     connect(cookies, page_id)
 }
 
-fn sign_in_command(exe: &std::path::Path, profile: &std::path::Path) -> std::process::Command {
-    let mut cmd = std::process::Command::new(exe);
-    cmd.arg(format!("--user-data-dir={}", profile.display()))
-        .args(["--no-first-run", "--no-default-browser-check", "--disable-sync"]);
+fn sign_in_args(profile: &std::path::Path) -> Vec<String> {
+    let mut args = vec![
+        format!("--user-data-dir={}", profile.display()),
+        "--no-first-run".into(),
+        "--no-default-browser-check".into(),
+        "--disable-sync".into(),
+    ];
     // the window and the headless copy must encrypt cookies with the same key
     #[cfg(target_os = "linux")]
-    cmd.arg("--password-store=basic");
+    args.push("--password-store=basic".into());
     #[cfg(target_os = "macos")]
-    cmd.arg("--use-mock-keychain");
+    args.push("--use-mock-keychain".into());
     if let Some(p) = crate::store::proxy_setting() {
-        cmd.arg(format!("--proxy-server={}", proxy_without_login(&p)));
+        args.push(format!("--proxy-server={}", proxy_without_login(&p)));
     }
+    args
+}
+
+fn sign_in_command(exe: &std::path::Path, profile: &std::path::Path) -> std::process::Command {
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(sign_in_args(profile));
     cmd
+}
+
+#[cfg(target_os = "macos")]
+fn macos_app_bundle(exe: &std::path::Path) -> Option<&std::path::Path> {
+    let app = exe.parent()?.parent()?.parent()?;
+    if app.extension().and_then(|e| e.to_str()) == Some("app") {
+        Some(app)
+    } else {
+        None
+    }
+}
+
+fn spawn_sign_in_window(exe: &std::path::Path, profile: &std::path::Path) -> Result<std::process::Child> {
+    // On macOS, spawning Chrome's inner binary directly while another Chrome instance is
+    // already running creates a window that LaunchServices never activates (grey traffic
+    // lights, keyboard input blocked). Launching the .app bundle with `open -n -a` starts
+    // a properly activated independent instance that accepts typing immediately.
+    #[cfg(target_os = "macos")]
+    if let Some(app) = macos_app_bundle(exe) {
+        let mut cmd = std::process::Command::new("open");
+        cmd.arg("-n")
+            .arg("-a")
+            .arg(app)
+            .arg("--args")
+            .args(sign_in_args(profile))
+            .args(["--new-window", SIGN_IN_URL]);
+        return cmd.spawn().context("couldn't start the browser");
+    }
+    sign_in_command(exe, profile)
+        .args(["--new-window", SIGN_IN_URL])
+        .spawn()
+        .context("couldn't start the browser")
 }
 
 /// Chrome refuses a proxy address with a user name and password in it, and asks for
@@ -770,7 +811,7 @@ fn profile_in_use(profile: &std::path::Path) -> bool {
 /// sign in. Returns once they have signed in and chose the channel (or closed the
 /// window after signing in); the window is closed so the browser saves its cookies.
 fn sign_in_window(exe: &std::path::Path, profile: &std::path::Path, cancel: &AtomicBool, ready: &AtomicBool, confirmed: &AtomicBool) -> Result<()> {
-    let mut child = sign_in_command(exe, profile).args(["--new-window", SIGN_IN_URL]).spawn().context("couldn't start the browser")?;
+    let mut child = spawn_sign_in_window(exe, profile)?;
     let started = Instant::now();
     let mut detached = false;
     let result = loop {
@@ -789,11 +830,15 @@ fn sign_in_window(exe: &std::path::Path, profile: &std::path::Path, cancel: &Ato
         }
         if !detached {
             if let Ok(Some(_)) = child.try_wait() {
-                // Some browsers (e.g. Edge with Startup Boost or wrapper launchers)
-                // hand off to a background process and exit the initial PID right
-                // after opening the window (#436).
+                // Some browsers (e.g. macOS `open -n -a`, Edge with Startup Boost, or
+                // wrapper launchers) hand off to a background process and exit the initial
+                // PID right after opening the window (#436). Wait briefly for the profile
+                // lock to appear before assuming the user closed the window.
                 if started.elapsed() < Duration::from_secs(6) {
-                    std::thread::sleep(Duration::from_millis(500));
+                    let wait_until = Instant::now() + Duration::from_secs(5);
+                    while !profile_in_use(profile) && Instant::now() < wait_until && !cancel.load(Ordering::Relaxed) {
+                        std::thread::sleep(Duration::from_millis(200));
+                    }
                 }
                 if profile_in_use(profile) {
                     detached = true;
@@ -820,6 +865,9 @@ fn sign_in_window(exe: &std::path::Path, profile: &std::path::Path, cancel: &Ato
     if !detached {
         close_gracefully(&mut child);
         wait_for_profile_release(profile);
+    } else if profile_in_use(profile) {
+        close_detached_profile(profile);
+        wait_for_profile_release(profile);
     }
     // youtube.com can open without a signed-in account, so check the real cookies once the
     // browser has let go of them.
@@ -827,6 +875,22 @@ fn sign_in_window(exe: &std::path::Path, profile: &std::path::Path, cancel: &Ato
         return Err(anyhow!("YouTube opened without a signed-in account. Sign in to Google in the browser window, then try again."));
     }
     result
+}
+
+/// Gracefully closes a detached browser instance that was launched for `profile`
+/// (e.g. via `open -n -a` on macOS) so it flushes cookies and releases `SingletonLock`.
+fn close_detached_profile(profile: &std::path::Path) {
+    #[cfg(unix)]
+    {
+        let marker = format!("--user-data-dir={}", profile.display());
+        let _ = std::process::Command::new("pkill")
+            .args(["-TERM", "-f", &marker])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+    }
+    #[cfg(not(unix))]
+    let _ = profile;
 }
 
 /// Asks the browser to close its windows, as clicking X would, so it writes its
