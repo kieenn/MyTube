@@ -38,12 +38,39 @@ pub fn toggle_popup(anchor_in_window: Point<Pixels>, parent: &Window, cx: &mut A
     let display_id = parent.display(cx).map(|d| d.id());
     let menu_w = px(240.);
     let menu_h = px(130.);
-    let (off_x, off_y) = if cfg!(windows) {
-        (px(10.), px(52.))
-    } else {
-        (anchor_in_window.x - px(4.), anchor_in_window.y + px(8.))
+    let origin = {
+        #[cfg(windows)]
+        {
+            use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+            #[link(name = "user32")]
+            unsafe extern "system" {
+                fn ClientToScreen(hwnd: isize, pt: *mut [i32; 2]) -> i32;
+            }
+            let scale = parent.scale_factor();
+            let mut pt = [
+                (10.0 * scale).round() as i32,
+                (52.0 * scale).round() as i32,
+            ];
+            let resolved = HasWindowHandle::window_handle(parent)
+                .ok()
+                .and_then(|h| match h.as_raw() {
+                    RawWindowHandle::Win32(w) => {
+                        let ok = unsafe { ClientToScreen(w.hwnd.get(), &mut pt) } != 0;
+                        ok.then(|| point(px(pt[0] as f32 / scale), px(pt[1] as f32 / scale)))
+                    }
+                    _ => None,
+                });
+            let _ = (anchor_in_window, parent_bounds);
+            resolved.unwrap_or_else(|| point(parent_bounds.origin.x + px(10.), parent_bounds.origin.y + px(52.)))
+        }
+        #[cfg(not(windows))]
+        {
+            point(
+                parent_bounds.origin.x + anchor_in_window.x - px(4.),
+                parent_bounds.origin.y + anchor_in_window.y + px(8.),
+            )
+        }
     };
-    let origin = point(parent_bounds.origin.x + off_x, parent_bounds.origin.y + off_y);
     let bounds = Bounds::new(origin, size(menu_w, menu_h));
 
     let opts = WindowOptions {
