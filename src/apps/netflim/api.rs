@@ -64,10 +64,43 @@ pub struct WatchHistoryEntry {
     pub slug: String,
     pub title: String,
     pub poster_url: String,
+    #[serde(default)]
+    pub backdrop_url: String,
     pub episode_name: String,
     pub server_idx: usize,
     pub episode_idx: usize,
     pub updated_at: u64,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct BrowseHome {
+    pub hero: Option<FilmSummary>,
+    pub latest: Vec<FilmSummary>,
+    pub top_ten: Vec<FilmSummary>,
+    pub series: Vec<FilmSummary>,
+    pub movies: Vec<FilmSummary>,
+    pub action: Vec<FilmSummary>,
+    pub korea: Vec<FilmSummary>,
+    pub anime: Vec<FilmSummary>,
+}
+
+impl FilmSummary {
+    pub fn type_label(&self) -> &'static str {
+        let ep = self.current_episode.to_lowercase();
+        if self.total_episodes > 1 || ep.contains("tập") || ep.contains("hoàn tất") {
+            "PHIM BỘ"
+        } else {
+            "PHIM LẺ"
+        }
+    }
+
+    pub fn card_image_url(&self) -> &str {
+        if !self.backdrop_url.is_empty() {
+            &self.backdrop_url
+        } else {
+            &self.poster_url
+        }
+    }
 }
 
 struct CacheEntry<T> {
@@ -239,6 +272,76 @@ pub fn fetch_latest(page: u32) -> Result<Vec<FilmSummary>> {
 pub fn fetch_category(slug: &str, page: u32) -> Result<Vec<FilmSummary>> {
     let enc: String = url::form_urlencoded::byte_serialize(slug.as_bytes()).collect();
     fetch_list_cached(&format!("/films/danh-sach/{enc}?page={}", page.max(1)))
+}
+
+pub fn fetch_genre(slug: &str, page: u32) -> Result<Vec<FilmSummary>> {
+    let enc: String = url::form_urlencoded::byte_serialize(slug.as_bytes()).collect();
+    fetch_list_cached(&format!("/films/the-loai/{enc}?page={}", page.max(1)))
+}
+
+pub fn fetch_country(slug: &str, page: u32) -> Result<Vec<FilmSummary>> {
+    let enc: String = url::form_urlencoded::byte_serialize(slug.as_bytes()).collect();
+    fetch_list_cached(&format!("/films/quoc-gia/{enc}?page={}", page.max(1)))
+}
+
+/// Fetches the multi-row Netflix home page in parallel, matching `web-film`'s `browseService.js`.
+pub fn fetch_browse_home() -> Result<BrowseHome> {
+    let (latest_res, series_res, movies_res, action_res, korea_res, anime_res) =
+        std::thread::scope(|s| {
+            let t_latest = s.spawn(|| fetch_latest(1));
+            let t_series = s.spawn(|| fetch_category("phim-bo", 1));
+            let t_movies = s.spawn(|| fetch_category("phim-le", 1));
+            let t_action = s.spawn(|| fetch_genre("hanh-dong", 1));
+            let t_korea = s.spawn(|| fetch_country("han-quoc", 1));
+            let t_anime = s.spawn(|| fetch_category("hoat-hinh", 1));
+            (
+                t_latest.join().unwrap_or_else(|_| Err(anyhow!("panic"))),
+                t_series.join().unwrap_or_else(|_| Err(anyhow!("panic"))),
+                t_movies.join().unwrap_or_else(|_| Err(anyhow!("panic"))),
+                t_action.join().unwrap_or_else(|_| Err(anyhow!("panic"))),
+                t_korea.join().unwrap_or_else(|_| Err(anyhow!("panic"))),
+                t_anime.join().unwrap_or_else(|_| Err(anyhow!("panic"))),
+            )
+        });
+
+    let latest = latest_res.unwrap_or_default();
+    let series = series_res.unwrap_or_default();
+    let movies = movies_res.unwrap_or_default();
+    let action = action_res.unwrap_or_default();
+    let korea = korea_res.unwrap_or_default();
+    let anime = anime_res.unwrap_or_default();
+
+    if latest.is_empty() && series.is_empty() && movies.is_empty() {
+        return Err(anyhow!("Không kết nối được máy chủ phim NguonC"));
+    }
+
+    let hero = latest
+        .iter()
+        .find(|m| !m.backdrop_url.is_empty())
+        .or_else(|| series.first())
+        .or_else(|| latest.first())
+        .cloned();
+
+    let mut top_ten: Vec<FilmSummary> = Vec::with_capacity(10);
+    for item in latest.iter().chain(series.iter()).chain(movies.iter()) {
+        if top_ten.len() >= 10 {
+            break;
+        }
+        if !top_ten.iter().any(|x| x.slug == item.slug) {
+            top_ten.push(item.clone());
+        }
+    }
+
+    Ok(BrowseHome {
+        hero,
+        latest,
+        top_ten,
+        series,
+        movies,
+        action,
+        korea,
+        anime,
+    })
 }
 
 pub fn search_films(keyword: &str, page: u32) -> Result<Vec<FilmSummary>> {
