@@ -12,6 +12,8 @@ use gpui_kit::*;
 struct SwitcherPopupHandle(Option<AnyWindowHandle>);
 impl Global for SwitcherPopupHandle {}
 
+static LAST_CLOSED: parking_lot::Mutex<Option<std::time::Instant>> = parking_lot::Mutex::new(None);
+
 pub fn close_popup(cx: &mut App) {
     if let Some(h) = cx
         .try_global::<SwitcherPopupHandle>()
@@ -31,6 +33,14 @@ pub fn toggle_popup(anchor_in_window: Point<Pixels>, parent: &Window, cx: &mut A
         .is_some()
     {
         close_popup(cx);
+        return;
+    }
+    // Clicking the `⊞` button while the popup is open deactivates and closes it on
+    // mouse-down just before `on_click` fires; don't immediately reopen it.
+    if LAST_CLOSED
+        .lock()
+        .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(350))
+    {
         return;
     }
 
@@ -89,6 +99,7 @@ pub fn toggle_popup(anchor_in_window: Point<Pixels>, parent: &Window, cx: &mut A
         cx.new(|cx| {
             let sub = cx.observe_window_activation(window, |_, window, cx| {
                 if !window.is_window_active() {
+                    *LAST_CLOSED.lock() = Some(std::time::Instant::now());
                     cx.set_global(SwitcherPopupHandle(None));
                     window.remove_window();
                 }

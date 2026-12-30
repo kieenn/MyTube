@@ -568,6 +568,8 @@ pub enum MenuContent {
 pub struct OpenMenu(pub Option<(Point<Pixels>, MenuContent)>);
 impl Global for OpenMenu {}
 
+static MENU_CLOSED_AT: parking_lot::Mutex<Option<std::time::Instant>> = parking_lot::Mutex::new(None);
+
 /// The window a menu was opened in: the floating picture-in-picture window draws
 /// its own menus, at the pointer, instead of the main window drawing them (#280).
 #[derive(Default)]
@@ -4004,6 +4006,12 @@ impl AppView {
                         icon_button("app-switcher", "layout-grid", cx)
                             .tooltip(|window, cx| component::tooltip::Tooltip::new("Chuyển ứng dụng (MyTube / NETFLIM)").build(window, cx))
                             .on_click(|ev, window, cx| {
+                                if MENU_CLOSED_AT
+                                    .lock()
+                                    .is_some_and(|t| t.elapsed() < std::time::Duration::from_millis(350))
+                                {
+                                    return;
+                                }
                                 let mut items: Vec<MenuItem> = crate::apps::REGISTERED_APPS
                                     .iter()
                                     .map(|app| {
@@ -6044,6 +6052,7 @@ pub(crate) fn menu_element(window: &Window, cx: &App) -> Option<AnyElement> {
                     .border_color(p.border)
                     .shadow_xl()
                     .on_mouse_down_out(|_, _, cx| {
+                        *MENU_CLOSED_AT.lock() = Some(std::time::Instant::now());
                         cx.set_global(OpenMenu(None));
                         cx.refresh_windows();
                     })

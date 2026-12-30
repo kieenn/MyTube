@@ -23,21 +23,25 @@ struct CachedAgent {
 /// `switch_family`): new requests then use the other family for the rest of the session.
 static SWITCHED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The address family new requests use: the "Use IPv4 only" setting, turned
-/// around while `switch_family` is in effect.
+/// The address family new requests use: when "Use IPv4 only" is enabled, always stay
+/// on IPv4 (flipping to IPv6Only on networks without working IPv6 hangs OAuth/API calls
+/// for the full 30s timeout).
 pub fn family(settings: &crate::store::Settings) -> IpFamily {
-    match (settings.ipv4_only, SWITCHED.load(std::sync::atomic::Ordering::Relaxed)) {
-        (false, false) => IpFamily::Any,
-        (false, true) | (true, false) => IpFamily::Ipv4Only,
-        (true, true) => IpFamily::Ipv6Only,
+    if settings.ipv4_only {
+        return IpFamily::Ipv4Only;
+    }
+    if SWITCHED.load(std::sync::atomic::Ordering::Relaxed) {
+        IpFamily::Ipv4Only
+    } else {
+        IpFamily::Any
     }
 }
 
 /// YouTube's bot check is per address, and on some networks it flags the IPv6
-/// address and not the IPv4 one, or the other way round. Turns the family new
-/// requests use around (call again to undo); false when a proxy decides the route.
+/// address and not the IPv4 one. Turns the family new requests use to IPv4Only
+/// (call again to undo); false when a proxy decides the route or IPv4-only is locked.
 pub fn switch_family() -> bool {
-    if crate::store::proxy_setting().is_some() {
+    if crate::store::proxy_setting().is_some() || crate::store::settings_snapshot().ipv4_only {
         return false;
     }
     SWITCHED.fetch_xor(true, std::sync::atomic::Ordering::Relaxed);
