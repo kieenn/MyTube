@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/app-icon.png" alt="NetTube Logo" width="128" height="128" style="border-radius: 28px;" />
+<img src="assets/readme-logo.png" alt="NetTube Logo" width="140" />
 
 # NetTube
 
@@ -9,7 +9,8 @@
 Built in **Rust + GPUI** with native `libmpv` playback, YouTube TV Cast, and seamless macOS `WKWebView` integration for NETFLIM.
 
 [![Release](https://img.shields.io/github/v/release/kieenn/NetTube?color=E50914&style=flat-square)](https://github.com/kieenn/NetTube/releases/latest)
-[![Platform](https://img.shields.io/badge/macOS-Apple%20Silicon%20(11%2B)-000000?style=flat-square&logo=apple)](https://github.com/kieenn/NetTube/releases/latest)
+[![macOS](https://img.shields.io/badge/macOS-Apple%20Silicon%20(11%2B)-000000?style=flat-square&logo=apple)](https://github.com/kieenn/NetTube/releases/latest)
+[![Windows](https://img.shields.io/badge/Windows-x64-0078D6?style=flat-square&logo=windows)](https://github.com/kieenn/NetTube/releases/latest)
 [![License](https://img.shields.io/github/license/kieenn/NetTube?style=flat-square)](LICENSE)
 
 </div>
@@ -51,6 +52,14 @@ If macOS shows a Gatekeeper warning for unsigned apps:
 ```bash
 xattr -cr /Applications/NetTube.app
 ```
+
+---
+
+## Installation (Windows — x64)
+
+Download from [Releases](https://github.com/kieenn/NetTube/releases/latest):
+- **Installer:** `NetTube-1.0.0-windows-x64-setup.exe` *(or `MyTube-1.0.0-setup.exe`)*
+- **Portable:** `NetTube-1.0.0-windows-x64.zip` *(extract and run)*
 
 ---
 
