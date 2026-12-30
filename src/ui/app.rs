@@ -5416,7 +5416,7 @@ impl Render for AppView {
 
 /// Maximizes, or restores a maximized window.
 pub fn toggle_maximize(window: &mut Window) {
-    if cfg!(target_os = "linux") || !window.is_maximized() {
+    if cfg!(any(target_os = "linux", target_os = "macos")) || !window.is_maximized() {
         window.zoom_window();
         return;
     }

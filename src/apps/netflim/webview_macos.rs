@@ -409,15 +409,23 @@ unsafe fn create_webview(
         let _: () = msg_send![webview, setNavigationDelegate: nav_delegate];
     }
 
-    // Prevent white flash before the dark #0d0d10 page paints
-    let key = NSString::from_str("drawsBackground");
-    let cls_num = AnyClass::get(c"NSNumber");
-    if let Some(cls_num) = cls_num {
-        let no_num: *mut AnyObject = msg_send![cls_num, numberWithBool: Bool::NO];
-        let sel_kv = sel!(setValue:forKey:);
-        let responds: Bool = msg_send![webview, respondsToSelector: sel_kv];
-        if responds.as_bool() {
-            let _: () = msg_send![webview, setValue: no_num, forKey: &*key];
+    // Keep opaque GPU compositing enabled (drawsBackground = YES) for full
+    // 60/120Hz ProMotion smoothness on CSS hover/scale/blur animations, and set
+    // the under-page background color to #0d0d10 so there is zero white flash.
+    if let Some(cls_color) = AnyClass::get(c"NSColor") {
+        let dark_bg: *mut AnyObject = msg_send![
+            cls_color,
+            colorWithSRGBRed: 13.0f64 / 255.0,
+            green: 13.0f64 / 255.0,
+            blue: 16.0f64 / 255.0,
+            alpha: 1.0f64
+        ];
+        if !dark_bg.is_null() {
+            let sel_under = sel!(setUnderPageBackgroundColor:);
+            let responds: Bool = msg_send![webview, respondsToSelector: sel_under];
+            if responds.as_bool() {
+                let _: () = msg_send![webview, setUnderPageBackgroundColor: dark_bg];
+            }
         }
     }
 
