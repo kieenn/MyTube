@@ -2080,7 +2080,8 @@ impl Render for NetflimView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         #[cfg(target_os = "macos")]
         {
-            const BAR_H: f64 = 38.0;
+            // Match src/main.rs traffic_light_position (14, 22) -> center at y = 28px -> 56px bar
+            const BAR_H: f64 = 56.0;
             crate::apps::netflim::webview_macos::show_and_sync(window, BAR_H);
             let show_traffic_lights = !window.is_fullscreen();
 
@@ -2098,13 +2099,13 @@ impl Render for NetflimView {
                         .items_center()
                         .justify_between()
                         .h(px(BAR_H as f32))
-                        .when(show_traffic_lights, |d| d.pl(px(80.)))
-                        .when(!show_traffic_lights, |d| d.pl_3())
-                        .pr_3()
+                        .when(show_traffic_lights, |d| d.pl(px(84.)))
+                        .when(!show_traffic_lights, |d| d.pl_4())
+                        .pr_4()
                         .bg(rgb(BG_CANVAS))
                         .border_b_1()
-                        .border_color(hsla(0., 0., 1., 0.08))
-                        // Left: App Hub + WebView nav + NETFLIM home
+                        .border_color(hsla(0., 0., 1., 0.06))
+                        // Left: App Hub + WebView nav
                         .child(
                             div()
                                 .flex()
@@ -2116,17 +2117,20 @@ impl Render for NetflimView {
                                         .flex()
                                         .items_center()
                                         .gap_1p5()
-                                        .px_2()
-                                        .py_1()
-                                        .rounded_md()
+                                        .h_7()
+                                        .px_2p5()
+                                        .rounded_lg()
+                                        .bg(hsla(0., 0., 1., 0.06))
+                                        .border_1()
+                                        .border_color(hsla(0., 0., 1., 0.1))
                                         .cursor_pointer()
-                                        .hover(|s| s.bg(hsla(0., 0., 1., 0.1)))
-                                        .child(icon("layout-grid").size_3p5().text_color(hsla(0., 0., 1., 0.85)))
+                                        .hover(|s| s.bg(hsla(0., 0., 1., 0.14)))
+                                        .child(icon("layout-grid").size_3p5().text_color(hsla(0., 0., 1., 0.9)))
                                         .child(
                                             div()
                                                 .text_xs()
                                                 .font_weight(FontWeight::MEDIUM)
-                                                .text_color(hsla(0., 0., 1., 0.85))
+                                                .text_color(hsla(0., 0., 1., 0.9))
                                                 .child("Apps"),
                                         )
                                         .on_click(cx.listener(|_, _, _, cx| {
@@ -2134,19 +2138,19 @@ impl Render for NetflimView {
                                             switch_app(AppId::Hub, cx);
                                         })),
                                 )
-                                .child(div().w(px(1.)).h(px(14.)).mx_0p5().bg(hsla(0., 0., 1., 0.12)))
+                                .child(div().w(px(1.)).h(px(16.)).mx_1().bg(hsla(0., 0., 1., 0.12)))
                                 .child(
                                     div()
                                         .id("nf-web-back")
-                                        .size_6()
-                                        .rounded_md()
+                                        .size_7()
+                                        .rounded_lg()
                                         .flex()
                                         .items_center()
                                         .justify_center()
                                         .cursor_pointer()
                                         .hover(|s| s.bg(hsla(0., 0., 1., 0.1)))
                                         .text_xs()
-                                        .text_color(hsla(0., 0., 1., 0.78))
+                                        .text_color(hsla(0., 0., 1., 0.8))
                                         .child("←")
                                         .on_click(cx.listener(|_, _, _, _| {
                                             crate::apps::netflim::webview_macos::go_back();
@@ -2155,15 +2159,15 @@ impl Render for NetflimView {
                                 .child(
                                     div()
                                         .id("nf-web-fwd")
-                                        .size_6()
-                                        .rounded_md()
+                                        .size_7()
+                                        .rounded_lg()
                                         .flex()
                                         .items_center()
                                         .justify_center()
                                         .cursor_pointer()
                                         .hover(|s| s.bg(hsla(0., 0., 1., 0.1)))
                                         .text_xs()
-                                        .text_color(hsla(0., 0., 1., 0.78))
+                                        .text_color(hsla(0., 0., 1., 0.8))
                                         .child("→")
                                         .on_click(cx.listener(|_, _, _, _| {
                                             crate::apps::netflim::webview_macos::go_forward();
@@ -2172,35 +2176,18 @@ impl Render for NetflimView {
                                 .child(
                                     div()
                                         .id("nf-web-reload")
-                                        .size_6()
-                                        .rounded_md()
+                                        .size_7()
+                                        .rounded_lg()
                                         .flex()
                                         .items_center()
                                         .justify_center()
                                         .cursor_pointer()
                                         .hover(|s| s.bg(hsla(0., 0., 1., 0.1)))
                                         .text_xs()
-                                        .text_color(hsla(0., 0., 1., 0.78))
+                                        .text_color(hsla(0., 0., 1., 0.8))
                                         .child("↻")
                                         .on_click(cx.listener(|_, _, _, _| {
                                             crate::apps::netflim::webview_macos::reload();
-                                        })),
-                                )
-                                .child(
-                                    div()
-                                        .id("nf-web-home")
-                                        .ml_1p5()
-                                        .px_2()
-                                        .py_0p5()
-                                        .rounded_md()
-                                        .cursor_pointer()
-                                        .hover(|s| s.bg(hsla(0., 0., 1., 0.08)))
-                                        .text_xs()
-                                        .font_weight(FontWeight::BLACK)
-                                        .text_color(rgb(CRIMSON))
-                                        .child("NETFLIM")
-                                        .on_click(cx.listener(|_, _, _, _| {
-                                            crate::apps::netflim::webview_macos::go_home();
                                         })),
                                 ),
                         )
@@ -2217,9 +2204,11 @@ impl Render for NetflimView {
                         .child(
                             div()
                                 .id("nf-web-mytube")
-                                .px_2p5()
-                                .py_1()
+                                .h_7()
+                                .px_3()
                                 .rounded_full()
+                                .flex()
+                                .items_center()
                                 .bg(hsla(0., 0., 1., 0.08))
                                 .border_1()
                                 .border_color(hsla(0., 0., 1., 0.15))
