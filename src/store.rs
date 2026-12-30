@@ -1181,12 +1181,20 @@ pub fn playback_position(video_id: &str) -> Option<(f64, f64)> {
     ).ok()
 }
 
+/// Minimum video length (15 minutes) to auto-resume from a saved position.
+/// Shorter videos (music videos, clips, trailers) always start from 0:00 like youtube.com.
+const MIN_RESUME_DURATION: f64 = 15.0 * 60.0;
+
 pub fn resume_position(video_id: &str) -> Option<f64> {
     if crate::incognito::active() {
         return None;
     }
     let (progress, duration) = playback_position(video_id)?;
-    (progress > 10.0 && (duration <= 0.0 || progress < duration - 15.0)).then_some(progress)
+    (duration >= MIN_RESUME_DURATION
+        && progress > 15.0
+        && progress < duration * 0.9
+        && progress < duration - 20.0)
+        .then_some(progress)
 }
 
 pub fn history_merge_remote(
