@@ -1393,6 +1393,94 @@ impl Player {
         }
     }
 
+    /// Plays a direct media / HLS `.m3u8` URL (used by mini-apps such as NETFLIM)
+    /// without touching YouTube stream resolution or YouTube watch history.
+    pub fn play_direct_url(
+        &mut self,
+        id: String,
+        title: String,
+        subtitle: String,
+        poster: String,
+        url: String,
+        start: Option<f64>,
+        cx: &mut Context<Self>,
+    ) {
+        self.autoplay_next = None;
+        self.keyboard_feedback = None;
+        self.preloaded_until = 0.0;
+        self.opening = None;
+        self.set_playback_ready(false, cx);
+        let video = VideoItem {
+            id,
+            title: title.clone(),
+            channel_name: subtitle,
+            thumbnail: poster,
+            ..Default::default()
+        };
+        let Some(mpv) = self.ensure_mpv(cx) else {
+            self.video = Some(video);
+            self.sync_idle(cx);
+            cx.notify();
+            return;
+        };
+        self.load_serial += 1;
+        self.fallback_tried = true;
+        self.live_rejoins = 0;
+        self.streams_fetched_at = None;
+        self.paused_since = None;
+        self.stale_recovery_tried = false;
+        self.recovering_picture = false;
+        self.frame_progress = None;
+        self.video = Some(video);
+        self.loading = true;
+        mpv.set_flag("pause", false);
+        self.update_paused(false);
+        self.error = None;
+        self.time = 0.0;
+        self.duration = 0.0;
+        self.eof = false;
+        self.ab_a = None;
+        self.ab_b = None;
+        self.segments.clear();
+        self.sb_prompt = None;
+        self.streams = None;
+        self.storyboard = None;
+        self.chapters.clear();
+        self.heatmap.clear();
+        self.annotations = Arc::new(Vec::new());
+        self.endscreen = Arc::new(Vec::new());
+        self.ambient = None;
+        self.auto_crop = Default::default();
+        self.channel_id = None;
+        self.audio_track = None;
+        if let Some(old) = self.frame.take() {
+            cx.drop_image(old, None);
+        }
+        let _ = mpv.command(&["stop"]);
+        self.apply_ab_loop();
+        self.hold_picture = Some(mpv.presented_frames());
+
+        let mut opts = vec![
+            "cache-secs=40".to_string(),
+            "pause=no".to_string(),
+            mpv_media_title_option(&title),
+        ];
+        if let Some(t) = start.filter(|t| *t > 0.0) {
+            opts.push(format!("start={t}"));
+        }
+        mpv.set("vid", "auto");
+        let joined = opts.join(",");
+        let res = mpv
+            .command(&["loadfile", &url, "replace", "-1", &joined])
+            .or_else(|_| mpv.command(&["loadfile", &url, "replace", &joined]));
+        if let Err(e) = res {
+            self.loading = false;
+            self.error = Some(e.to_string());
+        }
+        self.sync_idle(cx);
+        cx.notify();
+    }
+
     pub fn play(&mut self, video: VideoItem, start: Option<f64>, cx: &mut Context<Self>) {
         self.rotation = rotation_for_video(self.video.as_ref().map(|current| current.id.as_str()), &video.id, self.rotation);
         self.remember_played(&video);

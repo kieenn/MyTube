@@ -1456,11 +1456,17 @@ fn control_overlays() -> Vec<AnyElement> {
 /// view and the player, while the page, sidebar and top bar are reused as drawn.
 pub struct Shell {
     app: Entity<AppView>,
+    hub: Entity<crate::apps::hub::HubView>,
+    netflim: Entity<crate::apps::netflim::view::NetflimView>,
 }
 
 impl Shell {
-    pub fn new(app: Entity<AppView>) -> Self {
-        Self { app }
+    pub fn new(
+        app: Entity<AppView>,
+        hub: Entity<crate::apps::hub::HubView>,
+        netflim: Entity<crate::apps::netflim::view::NetflimView>,
+    ) -> Self {
+        Self { app, hub, netflim }
     }
 }
 
@@ -1472,6 +1478,25 @@ impl Render for Shell {
             window.set_rem_size(rem);
         }
         let a = self.app.read(cx);
+        let active = crate::apps::active_app(cx);
+        if active == crate::apps::AppId::Hub {
+            return div()
+                .image_cache(a.images.clone())
+                .size_full()
+                .relative()
+                .child(self.hub.clone());
+        }
+        if active == crate::apps::AppId::Netflim {
+            let nf_playing = self.netflim.read(cx).is_playing();
+            let clip = cx.global::<crate::ui::slot::PageClip>().0.clone();
+            let main = nf_playing.then(|| crate::ui::pip::main_surface(&a.main_view, cx).clip(clip));
+            return div()
+                .image_cache(a.images.clone())
+                .size_full()
+                .relative()
+                .child(self.netflim.clone())
+                .children(main);
+        }
         let music = super::music::state(cx);
         // music mode's "Now playing" shows the cover art unless the video is asked
         // for (fullscreen always shows the video)
@@ -3786,6 +3811,38 @@ impl AppView {
                     .flex_none()
                     .items_center()
                     .gap_1()
+                    .child(
+                        icon_button("app-switcher", "layout-grid", cx)
+                            .tooltip(|window, cx| component::tooltip::Tooltip::new("Chuyển ứng dụng (MyTube / NETFLIM)").build(window, cx))
+                            .on_click(|ev, window, cx| {
+                                let mut items: Vec<MenuItem> = crate::apps::REGISTERED_APPS
+                                    .iter()
+                                    .map(|app| {
+                                        let id = app.id;
+                                        let is_cur = id == crate::apps::AppId::MyTube;
+                                        MenuItem::new(
+                                            if is_cur { "play" } else { "film" },
+                                            app.name,
+                                            move |_, cx| {
+                                                if id != crate::apps::AppId::MyTube {
+                                                    player(cx).update(cx, |p, cx| p.stop(cx));
+                                                }
+                                                crate::apps::switch_app(id, cx);
+                                            },
+                                        )
+                                        .checked(is_cur)
+                                    })
+                                    .collect();
+                                items.push(
+                                    MenuItem::new("layout-grid", "Màn hình chọn App (Hub)", |_, cx| {
+                                        player(cx).update(cx, |p, cx| p.stop(cx));
+                                        crate::apps::switch_app(crate::apps::AppId::Hub, cx);
+                                    })
+                                    .divider(true),
+                                );
+                                open_menu(ev.position(), items, window, cx);
+                            }),
+                    )
                     .child(
                         icon_button("menu", "menu", cx)
                             .tooltip(|window, cx| component::tooltip::Tooltip::new(t("Menu")).build(window, cx))

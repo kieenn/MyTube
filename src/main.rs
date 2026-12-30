@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod api;
+mod apps;
 mod assets;
 mod display;
 mod downloads;
@@ -147,6 +148,7 @@ fn main() {
             perf::mark("preview init");
             cx.set_global(ui::Pal::new(true, store::settings_snapshot().accent));
             ui::apply_theme(None, cx);
+            apps::init(cx);
             player::controller::init(cx);
             perf::mark("player init");
             let (window_bounds, display_id) = saved_window_placement(cx);
@@ -186,7 +188,9 @@ fn main() {
                 taskbar_progress::init(window, cx);
                 tv_cast::auto_start_if_enabled(window.window_handle(), cx);
                 let app = cx.new(|cx| ui::app::AppView::new(window, cx));
-                cx.new(|_| ui::app::Shell::new(app))
+                let hub = cx.new(|_| apps::hub::HubView::new());
+                let netflim = cx.new(|cx| apps::netflim::view::NetflimView::new(window, cx));
+                cx.new(|_| ui::app::Shell::new(app, hub, netflim))
             })
             .expect("failed to open window");
             perf::mark("window open");
