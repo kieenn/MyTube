@@ -1,0 +1,241 @@
+//! Native macOS `WKWebView` host for NETFLIM (`https://netflim.vercel.app`).
+//!
+//! Renders the live `kieenn/web-film` web app directly inside MyTube's window
+//! with 100% original UI, CSS gradients, seasonal/Tết animations, hover dock
+//! effects, Watch Party, notifications, and persistent cookies/login.
+
+use objc2::runtime::{AnyClass, AnyObject, Bool};
+use objc2::{msg_send, sel};
+use objc2_foundation::{NSPoint, NSRect, NSSize, NSString};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+use std::sync::Mutex;
+
+#[link(name = "WebKit", kind = "framework")]
+unsafe extern "C" {}
+
+const NETFLIM_URL: &str = "https://netflim.vercel.app";
+
+struct WebViewHandle {
+    webview: usize, // retained *mut AnyObject (WKWebView)
+    parent: usize,  // *mut AnyObject (NSView)
+    visible: bool,
+    last_frame: (f64, f64, f64, f64),
+}
+
+static HOST: Mutex<Option<WebViewHandle>> = Mutex::new(None);
+
+fn ns_view_ptr(window: &gpui_kit::Window) -> Option<*mut AnyObject> {
+    let handle = HasWindowHandle::window_handle(window).ok()?;
+    match handle.as_raw() {
+        RawWindowHandle::AppKit(h) => Some(h.ns_view.as_ptr().cast()),
+        _ => None,
+    }
+}
+
+unsafe fn compute_frame(parent: *mut AnyObject, top_inset: f64) -> NSRect {
+    let bounds: NSRect = msg_send![parent, bounds];
+    let flipped: Bool = msg_send![parent, isFlipped];
+    let w = bounds.size.width.max(0.0);
+    let h = (bounds.size.height - top_inset).max(0.0);
+    let y = if flipped.as_bool() { top_inset } else { 0.0 };
+    NSRect::new(NSPoint::new(0.0, y), NSSize::new(w, h))
+}
+
+unsafe fn create_webview(parent: *mut AnyObject, frame: NSRect) -> Option<*mut AnyObject> {
+    let cls_config = AnyClass::get(c"WKWebViewConfiguration")?;
+    let cls_webview = AnyClass::get(c"WKWebView")?;
+    let cls_url = AnyClass::get(c"NSURL")?;
+    let cls_req = AnyClass::get(c"NSURLRequest")?;
+
+    let config: *mut AnyObject = msg_send![cls_config, new];
+    if config.is_null() {
+        return None;
+    }
+
+    // Allow media autoplay and AirPlay
+    let _: () = msg_send![config, setAllowsAirPlayForMediaPlayback: Bool::YES];
+    let _: () = msg_send![config, setMediaTypesRequiringUserActionForPlayback: 0usize];
+
+    // Enable HTML5 fullscreen for video players (macOS 12.3+)
+    let prefs: *mut AnyObject = msg_send![config, preferences];
+    if !prefs.is_null() {
+        let sel_fs = sel!(setElementFullscreenEnabled:);
+        let responds: Bool = msg_send![prefs, respondsToSelector: sel_fs];
+        if responds.as_bool() {
+            let _: () = msg_send![prefs, setElementFullscreenEnabled: Bool::YES];
+        }
+    }
+
+    let alloc: *mut AnyObject = msg_send![cls_webview, alloc];
+    let webview: *mut AnyObject = msg_send![alloc, initWithFrame: frame, configuration: config];
+    let _: () = msg_send![config, release];
+    if webview.is_null() {
+        return None;
+    }
+
+    // Prevent white flash before the dark #0d0d10 page paints
+    let key = NSString::from_str("drawsBackground");
+    let cls_num = AnyClass::get(c"NSNumber");
+    if let Some(cls_num) = cls_num {
+        let no_num: *mut AnyObject = msg_send![cls_num, numberWithBool: Bool::NO];
+        let sel_kv = sel!(setValue:forKey:);
+        let responds: Bool = msg_send![webview, respondsToSelector: sel_kv];
+        if responds.as_bool() {
+            let _: () = msg_send![webview, setValue: no_num, forKey: &*key];
+        }
+    }
+
+    // Enable smooth back/forward trackpad swipe gestures
+    let _: () = msg_send![webview, setAllowsBackForwardNavigationGestures: Bool::YES];
+
+    // NSViewWidthSizable (1 << 1) | NSViewHeightSizable (1 << 4)
+    let _: () = msg_send![webview, setAutoresizingMask: (1usize << 1) | (1usize << 4)];
+
+    // Attach to GPUI's NSView
+    let _: () = msg_send![parent, addSubview: webview];
+
+    // Load https://netflim.vercel.app
+    let url_str = NSString::from_str(NETFLIM_URL);
+    let ns_url: *mut AnyObject = msg_send![cls_url, URLWithString: &*url_str];
+    if !ns_url.is_null() {
+        let req: *mut AnyObject = msg_send![cls_req, requestWithURL: ns_url];
+        if !req.is_null() {
+            let _: *mut AnyObject = msg_send![webview, loadRequest: req];
+        }
+    }
+
+    Some(webview)
+}
+
+/// Ensures the NETFLIM `WKWebView` is attached, visible, and positioned below `top_inset`.
+pub fn show_and_sync(window: &gpui_kit::Window, top_inset: f64) {
+    let Some(parent) = ns_view_ptr(window) else {
+        return;
+    };
+    let mut guard = HOST.lock().unwrap_or_else(|e| e.into_inner());
+    unsafe {
+        let frame = compute_frame(parent, top_inset);
+        let frame_tuple = (
+            frame.origin.x,
+            frame.origin.y,
+            frame.size.width,
+            frame.size.height,
+        );
+
+        let needs_create = match guard.as_ref() {
+            None => true,
+            Some(h) => h.parent != parent as usize,
+        };
+
+        if needs_create {
+            if let Some(old) = guard.take() {
+                let wv = old.webview as *mut AnyObject;
+                let _: () = msg_send![wv, removeFromSuperview];
+                let _: () = msg_send![wv, release];
+            }
+            if let Some(wv) = create_webview(parent, frame) {
+                *guard = Some(WebViewHandle {
+                    webview: wv as usize,
+                    parent: parent as usize,
+                    visible: true,
+                    last_frame: frame_tuple,
+                });
+            }
+            return;
+        }
+
+        if let Some(h) = guard.as_mut() {
+            let wv = h.webview as *mut AnyObject;
+            if (h.last_frame.0 - frame_tuple.0).abs() > 0.5
+                || (h.last_frame.1 - frame_tuple.1).abs() > 0.5
+                || (h.last_frame.2 - frame_tuple.2).abs() > 0.5
+                || (h.last_frame.3 - frame_tuple.3).abs() > 0.5
+            {
+                let _: () = msg_send![wv, setFrame: frame];
+                h.last_frame = frame_tuple;
+            }
+            if !h.visible {
+                let _: () = msg_send![wv, setHidden: Bool::NO];
+                h.visible = true;
+            }
+        }
+    }
+}
+
+/// Hides the NETFLIM `WKWebView` and pauses any playing HTML5 media so switching
+/// back to MyTube or App Hub is instant and silent.
+pub fn hide() {
+    let mut guard = HOST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(h) = guard.as_mut() {
+        if h.visible {
+            unsafe {
+                let wv = h.webview as *mut AnyObject;
+                let js = NSString::from_str(
+                    "document.querySelectorAll('video,audio').forEach(function(e){try{e.pause();}catch(_){}});",
+                );
+                let nil: *mut AnyObject = std::ptr::null_mut();
+                let _: () = msg_send![wv, evaluateJavaScript: &*js, completionHandler: nil];
+                let _: () = msg_send![wv, setHidden: Bool::YES];
+            }
+            h.visible = false;
+        }
+    }
+}
+
+pub fn go_back() {
+    let guard = HOST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(h) = guard.as_ref() {
+        unsafe {
+            let wv = h.webview as *mut AnyObject;
+            let can: Bool = msg_send![wv, canGoBack];
+            if can.as_bool() {
+                let _: *mut AnyObject = msg_send![wv, goBack];
+            }
+        }
+    }
+}
+
+pub fn go_forward() {
+    let guard = HOST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(h) = guard.as_ref() {
+        unsafe {
+            let wv = h.webview as *mut AnyObject;
+            let can: Bool = msg_send![wv, canGoForward];
+            if can.as_bool() {
+                let _: *mut AnyObject = msg_send![wv, goForward];
+            }
+        }
+    }
+}
+
+pub fn reload() {
+    let guard = HOST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(h) = guard.as_ref() {
+        unsafe {
+            let wv = h.webview as *mut AnyObject;
+            let _: *mut AnyObject = msg_send![wv, reload];
+        }
+    }
+}
+
+pub fn go_home() {
+    let guard = HOST.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(h) = guard.as_ref() {
+        unsafe {
+            let wv = h.webview as *mut AnyObject;
+            if let (Some(cls_url), Some(cls_req)) = (
+                AnyClass::get(c"NSURL"),
+                AnyClass::get(c"NSURLRequest"),
+            ) {
+                let url_str = NSString::from_str(NETFLIM_URL);
+                let ns_url: *mut AnyObject = msg_send![cls_url, URLWithString: &*url_str];
+                if !ns_url.is_null() {
+                    let req: *mut AnyObject = msg_send![cls_req, requestWithURL: ns_url];
+                    if !req.is_null() {
+                        let _: *mut AnyObject = msg_send![wv, loadRequest: req];
+                    }
+                }
+            }
+        }
+    }
+}

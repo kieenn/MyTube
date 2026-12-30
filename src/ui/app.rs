@@ -1479,6 +1479,10 @@ impl Render for Shell {
         }
         let a = self.app.read(cx);
         let active = crate::apps::active_app(cx);
+        #[cfg(target_os = "macos")]
+        if active != crate::apps::AppId::Netflim {
+            crate::apps::netflim::webview_macos::hide();
+        }
         if active == crate::apps::AppId::Hub {
             return div()
                 .image_cache(a.images.clone())

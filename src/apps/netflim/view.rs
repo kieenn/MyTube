@@ -115,6 +115,7 @@ impl NetflimView {
             load_serial: 0,
             _subs: vec![sub],
         };
+        #[cfg(not(target_os = "macos"))]
         view.load_current_tab(cx);
         view
     }
@@ -2077,6 +2078,169 @@ impl NetflimView {
 
 impl Render for NetflimView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        #[cfg(target_os = "macos")]
+        {
+            const BAR_H: f64 = 38.0;
+            crate::apps::netflim::webview_macos::show_and_sync(window, BAR_H);
+            let show_traffic_lights = !window.is_fullscreen();
+
+            return div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .bg(rgb(BG_CANVAS))
+                .text_color(rgb(0xffffff))
+                .child(
+                    div()
+                        .id("nf-web-chrome")
+                        .flex()
+                        .flex_none()
+                        .items_center()
+                        .justify_between()
+                        .h(px(BAR_H as f32))
+                        .when(show_traffic_lights, |d| d.pl(px(80.)))
+                        .when(!show_traffic_lights, |d| d.pl_3())
+                        .pr_3()
+                        .bg(rgb(BG_CANVAS))
+                        .border_b_1()
+                        .border_color(hsla(0., 0., 1., 0.08))
+                        // Left: App Hub + WebView nav + NETFLIM home
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_1p5()
+                                .child(
+                                    div()
+                                        .id("nf-web-hub")
+                                        .flex()
+                                        .items_center()
+                                        .gap_1p5()
+                                        .px_2()
+                                        .py_1()
+                                        .rounded_md()
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(hsla(0., 0., 1., 0.1)))
+                                        .child(icon("layout-grid").size_3p5().text_color(hsla(0., 0., 1., 0.85)))
+                                        .child(
+                                            div()
+                                                .text_xs()
+                                                .font_weight(FontWeight::MEDIUM)
+                                                .text_color(hsla(0., 0., 1., 0.85))
+                                                .child("Apps"),
+                                        )
+                                        .on_click(cx.listener(|_, _, _, cx| {
+                                            crate::apps::netflim::webview_macos::hide();
+                                            switch_app(AppId::Hub, cx);
+                                        })),
+                                )
+                                .child(div().w(px(1.)).h(px(14.)).mx_0p5().bg(hsla(0., 0., 1., 0.12)))
+                                .child(
+                                    div()
+                                        .id("nf-web-back")
+                                        .size_6()
+                                        .rounded_md()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(hsla(0., 0., 1., 0.1)))
+                                        .text_xs()
+                                        .text_color(hsla(0., 0., 1., 0.78))
+                                        .child("←")
+                                        .on_click(cx.listener(|_, _, _, _| {
+                                            crate::apps::netflim::webview_macos::go_back();
+                                        })),
+                                )
+                                .child(
+                                    div()
+                                        .id("nf-web-fwd")
+                                        .size_6()
+                                        .rounded_md()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(hsla(0., 0., 1., 0.1)))
+                                        .text_xs()
+                                        .text_color(hsla(0., 0., 1., 0.78))
+                                        .child("→")
+                                        .on_click(cx.listener(|_, _, _, _| {
+                                            crate::apps::netflim::webview_macos::go_forward();
+                                        })),
+                                )
+                                .child(
+                                    div()
+                                        .id("nf-web-reload")
+                                        .size_6()
+                                        .rounded_md()
+                                        .flex()
+                                        .items_center()
+                                        .justify_center()
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(hsla(0., 0., 1., 0.1)))
+                                        .text_xs()
+                                        .text_color(hsla(0., 0., 1., 0.78))
+                                        .child("↻")
+                                        .on_click(cx.listener(|_, _, _, _| {
+                                            crate::apps::netflim::webview_macos::reload();
+                                        })),
+                                )
+                                .child(
+                                    div()
+                                        .id("nf-web-home")
+                                        .ml_1p5()
+                                        .px_2()
+                                        .py_0p5()
+                                        .rounded_md()
+                                        .cursor_pointer()
+                                        .hover(|s| s.bg(hsla(0., 0., 1., 0.08)))
+                                        .text_xs()
+                                        .font_weight(FontWeight::BLACK)
+                                        .text_color(rgb(CRIMSON))
+                                        .child("NETFLIM")
+                                        .on_click(cx.listener(|_, _, _, _| {
+                                            crate::apps::netflim::webview_macos::go_home();
+                                        })),
+                                ),
+                        )
+                        // Center window drag region
+                        .child(
+                            div()
+                                .id("nf-web-drag")
+                                .flex_1()
+                                .h_full()
+                                .min_w(px(24.))
+                                .window_control_area(WindowControlArea::Drag),
+                        )
+                        // Right: Quick switch to MyTube
+                        .child(
+                            div()
+                                .id("nf-web-mytube")
+                                .px_2p5()
+                                .py_1()
+                                .rounded_full()
+                                .bg(hsla(0., 0., 1., 0.08))
+                                .border_1()
+                                .border_color(hsla(0., 0., 1., 0.15))
+                                .cursor_pointer()
+                                .hover(|s| s.bg(rgb(0xFF0033)).border_color(rgb(0xFF0033)))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(rgb(0xffffff))
+                                .child("▶ MyTube")
+                                .on_click(cx.listener(|_, _, _, cx| {
+                                    crate::apps::netflim::webview_macos::hide();
+                                    switch_app(AppId::MyTube, cx);
+                                })),
+                        ),
+                )
+                .child(div().flex_1().w_full().bg(rgb(BG_CANVAS)))
+                .into_any_element();
+        }
+
+        #[cfg(not(target_os = "macos"))]
+        {
         let fullscreen = cx.global::<UiState>().fullscreen;
         if fullscreen && self.playing.is_some() {
             return div()
@@ -2165,5 +2329,6 @@ impl Render for NetflimView {
             .child(body)
             .children(self.render_switcher_dropdown(cx))
             .into_any_element()
+        }
     }
 }
