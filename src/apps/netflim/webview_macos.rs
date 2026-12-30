@@ -221,86 +221,107 @@ fn launch_browser_oauth(original_url: &str) {
 
 const SUCCESS_HTML: &str = r##"<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NetTube × NETFLIM — Đăng nhập thành công</title>
+<title>NetTube — Đăng nhập thành công</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#09090c;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",Inter,sans-serif;overflow:hidden}
-.glow{position:fixed;inset:0;pointer-events:none;background:radial-gradient(640px 360px at 50% 42%,rgba(229,9,20,.22),transparent 70%)}
-.card{position:relative;width:min(440px,92vw);padding:40px 36px 34px;border-radius:24px;background:linear-gradient(180deg,rgba(26,26,32,.92),rgba(16,16,20,.96));border:1px solid rgba(255,255,255,.1);box-shadow:0 32px 90px rgba(0,0,0,.72),inset 0 1px 0 rgba(255,255,255,.08);text-align:center;animation:pop .35s cubic-bezier(.16,1,.3,1)}
-@keyframes pop{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
-.brand{display:inline-flex;align-items:center;gap:12px;margin-bottom:22px}
-.mark{width:54px;height:54px;border-radius:16px;background:linear-gradient(145deg,#19090b,#0d0607);border:1px solid rgba(229,9,20,.38);box-shadow:0 10px 28px rgba(229,9,20,.28);display:flex;align-items:center;justify-content:center;position:relative}
-.check{position:absolute;right:-6px;bottom:-6px;width:22px;height:22px;border-radius:999px;background:#22c55e;border:2.5px solid #131318;display:flex;align-items:center;justify-content:center;color:#052e16;font-size:12px;font-weight:900}
-.word{font-size:24px;font-weight:900;letter-spacing:.08em;color:#E50914}
-h1{font-size:20px;font-weight:700;margin:0 0 8px;letter-spacing:-.01em}
-p{font-size:13.5px;line-height:1.55;color:rgba(255,255,255,.64);margin:0}
-.pill{display:inline-flex;align-items:center;gap:7px;margin-top:22px;padding:7px 14px;border-radius:999px;background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.28);color:#86efac;font-size:12px;font-weight:600}
-.dot{width:7px;height:7px;border-radius:999px;background:#22c55e;box-shadow:0 0 8px #22c55e}
-</style></head><body><div class="glow"></div><div class="card">
-<div class="brand">
-  <div class="mark">
-    <svg width="21" height="30" viewBox="0 0 28 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#09090c;color:#fafafa;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Inter,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+.bg{position:fixed;inset:0;pointer-events:none;background:radial-gradient(560px 320px at 50% 38%,rgba(229,9,20,.15),transparent 72%)}
+.card{position:relative;width:min(420px,90vw);padding:40px 32px 32px;border-radius:24px;background:rgba(20,20,24,.92);border:1px solid rgba(255,255,255,.09);box-shadow:0 32px 80px rgba(0,0,0,.72),inset 0 1px 0 rgba(255,255,255,.07);text-align:center;animation:in .35s cubic-bezier(.16,1,.3,1)}
+@keyframes in{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+.link-row{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:26px}
+.app-tile{width:54px;height:54px;border-radius:15px;background:#121216;border:1px solid rgba(255,255,255,.1);box-shadow:0 8px 24px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
+.conn{display:flex;align-items:center;gap:8px}
+.line{width:22px;height:1.5px;background:linear-gradient(90deg,rgba(255,255,255,.12),rgba(34,197,94,.65))}
+.line.r{background:linear-gradient(90deg,rgba(34,197,94,.65),rgba(255,255,255,.12))}
+.ok{width:28px;height:28px;border-radius:999px;background:rgba(34,197,94,.16);border:1.5px solid rgba(34,197,94,.6);display:flex;align-items:center;justify-content:center;color:#4ade80}
+h1{font-size:21px;font-weight:700;letter-spacing:-.02em;margin-bottom:10px}
+p{font-size:13.5px;line-height:1.6;color:#a1a1aa;margin-bottom:24px}
+strong{color:#f4f4f5;font-weight:600}
+.btn{appearance:none;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#e4e4e7;font-size:13px;font-weight:600;padding:10px 22px;border-radius:999px;cursor:pointer;transition:background .15s,border-color .15s}
+.btn:hover{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.22)}
+</style></head><body><div class="bg"></div><div class="card">
+<div class="link-row">
+  <div class="app-tile" title="NetTube">
+    <svg width="34" height="24" viewBox="0 0 34 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect width="34" height="24" rx="7" fill="#E50914"/>
+      <polygon points="14,7.5 14,16.5 22.5,12" fill="#FFFFFF"/>
+    </svg>
+  </div>
+  <div class="conn">
+    <span class="line"></span>
+    <span class="ok"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+    <span class="line r"></span>
+  </div>
+  <div class="app-tile" title="NETFLIM">
+    <svg width="20" height="29" viewBox="0 0 28 40" fill="none" xmlns="http://www.w3.org/2000/svg">
       <rect x="0" y="0" width="8.5" height="40" fill="#B20710"/>
       <rect x="19.5" y="0" width="8.5" height="40" fill="#B20710"/>
       <polygon points="0,40 8.5,40 28,0 19.5,0" fill="#E50914"/>
     </svg>
-    <span class="check">✓</span>
   </div>
-  <span class="word">NETFLIM</span>
 </div>
-<h1>Đăng nhập thành công!</h1>
-<p>Phiên đăng nhập đã được chuyển về ứng dụng <strong>NetTube</strong>.<br>Bạn có thể đóng tab trình duyệt này.</p>
-<div class="pill"><span class="dot"></span>Đã đồng bộ với NetTube</div>
-</div><script>setTimeout(function(){window.close();},1400);</script></body></html>"##;
+<h1>Đăng nhập thành công</h1>
+<p>Tài khoản <strong>NETFLIM</strong> đã được đồng bộ vào ứng dụng <strong>NetTube</strong>. Bạn có thể đóng tab này.</p>
+<button class="btn" onclick="window.close()">Đóng tab</button>
+</div><script>setTimeout(function(){window.close();},1600);</script></body></html>"##;
 
 const HASH_BRIDGE_HTML: &str = r##"<!doctype html>
 <html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NetTube × NETFLIM — Đăng nhập</title>
+<title>NetTube — Đăng nhập NETFLIM</title>
 <style>
-*{box-sizing:border-box}
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#09090c;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",Inter,sans-serif;overflow:hidden}
-.glow{position:fixed;inset:0;pointer-events:none;background:radial-gradient(640px 360px at 50% 42%,rgba(229,9,20,.22),transparent 70%)}
-.card{position:relative;width:min(440px,92vw);padding:40px 36px 34px;border-radius:24px;background:linear-gradient(180deg,rgba(26,26,32,.92),rgba(16,16,20,.96));border:1px solid rgba(255,255,255,.1);box-shadow:0 32px 90px rgba(0,0,0,.72),inset 0 1px 0 rgba(255,255,255,.08);text-align:center;animation:pop .35s cubic-bezier(.16,1,.3,1)}
-@keyframes pop{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
-.brand{display:inline-flex;align-items:center;gap:12px;margin-bottom:22px}
-.mark{width:54px;height:54px;border-radius:16px;background:linear-gradient(145deg,#19090b,#0d0607);border:1px solid rgba(229,9,20,.38);box-shadow:0 10px 28px rgba(229,9,20,.28);display:flex;align-items:center;justify-content:center;position:relative}
-.check{position:absolute;right:-6px;bottom:-6px;width:22px;height:22px;border-radius:999px;background:#22c55e;border:2.5px solid #131318;display:flex;align-items:center;justify-content:center;color:#052e16;font-size:12px;font-weight:900}
-.word{font-size:24px;font-weight:900;letter-spacing:.08em;color:#E50914}
-h1{font-size:20px;font-weight:700;margin:0 0 8px;letter-spacing:-.01em}
-p{font-size:13.5px;line-height:1.55;color:rgba(255,255,255,.64);margin:0}
-.pill{display:inline-flex;align-items:center;gap:7px;margin-top:22px;padding:7px 14px;border-radius:999px;background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.28);color:#86efac;font-size:12px;font-weight:600}
-.dot{width:7px;height:7px;border-radius:999px;background:#22c55e;box-shadow:0 0 8px #22c55e}
-</style></head><body><div class="glow"></div><div class="card">
-<div class="brand">
-  <div class="mark">
-    <svg width="21" height="30" viewBox="0 0 28 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+*{box-sizing:border-box;margin:0;padding:0}
+body{min-height:100vh;display:flex;align-items:center;justify-content:center;background:#09090c;color:#fafafa;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI",Inter,sans-serif;-webkit-font-smoothing:antialiased;overflow:hidden}
+.bg{position:fixed;inset:0;pointer-events:none;background:radial-gradient(560px 320px at 50% 38%,rgba(229,9,20,.15),transparent 72%)}
+.card{position:relative;width:min(420px,90vw);padding:40px 32px 32px;border-radius:24px;background:rgba(20,20,24,.92);border:1px solid rgba(255,255,255,.09);box-shadow:0 32px 80px rgba(0,0,0,.72),inset 0 1px 0 rgba(255,255,255,.07);text-align:center;animation:in .35s cubic-bezier(.16,1,.3,1)}
+@keyframes in{from{opacity:0;transform:translateY(10px) scale(.98)}to{opacity:1;transform:none}}
+.link-row{display:flex;align-items:center;justify-content:center;gap:14px;margin-bottom:26px}
+.app-tile{width:54px;height:54px;border-radius:15px;background:#121216;border:1px solid rgba(255,255,255,.1);box-shadow:0 8px 24px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center}
+.conn{display:flex;align-items:center;gap:8px}
+.line{width:22px;height:1.5px;background:linear-gradient(90deg,rgba(255,255,255,.12),rgba(34,197,94,.65))}
+.line.r{background:linear-gradient(90deg,rgba(34,197,94,.65),rgba(255,255,255,.12))}
+.ok{width:28px;height:28px;border-radius:999px;background:rgba(34,197,94,.16);border:1.5px solid rgba(34,197,94,.6);display:flex;align-items:center;justify-content:center;color:#4ade80}
+h1{font-size:21px;font-weight:700;letter-spacing:-.02em;margin-bottom:10px}
+p{font-size:13.5px;line-height:1.6;color:#a1a1aa;margin-bottom:24px}
+strong{color:#f4f4f5;font-weight:600}
+.btn{appearance:none;border:1px solid rgba(255,255,255,.12);background:rgba(255,255,255,.06);color:#e4e4e7;font-size:13px;font-weight:600;padding:10px 22px;border-radius:999px;cursor:pointer;transition:background .15s,border-color .15s}
+.btn:hover{background:rgba(255,255,255,.12);border-color:rgba(255,255,255,.22)}
+</style></head><body><div class="bg"></div><div class="card">
+<div class="link-row">
+  <div class="app-tile" title="NetTube">
+    <svg width="34" height="24" viewBox="0 0 34 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect width="34" height="24" rx="7" fill="#E50914"/>
+      <polygon points="14,7.5 14,16.5 22.5,12" fill="#FFFFFF"/>
+    </svg>
+  </div>
+  <div class="conn">
+    <span class="line"></span>
+    <span class="ok"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>
+    <span class="line r"></span>
+  </div>
+  <div class="app-tile" title="NETFLIM">
+    <svg width="20" height="29" viewBox="0 0 28 40" fill="none" xmlns="http://www.w3.org/2000/svg">
       <rect x="0" y="0" width="8.5" height="40" fill="#B20710"/>
       <rect x="19.5" y="0" width="8.5" height="40" fill="#B20710"/>
       <polygon points="0,40 8.5,40 28,0 19.5,0" fill="#E50914"/>
     </svg>
-    <span class="check">✓</span>
   </div>
-  <span class="word">NETFLIM</span>
 </div>
 <h1 id="t">Đang đồng bộ về NetTube...</h1>
 <p id="s">Vui lòng đợi trong giây lát.</p>
-<div class="pill" id="p" style="opacity:.7"><span class="dot"></span>Đang kết nối NetTube</div>
+<button class="btn" onclick="window.close()">Đóng tab</button>
 </div>
 <script>
 (function(){
   var h = window.location.hash || '';
   if (h) {
     fetch('/auth/finish?hash=' + encodeURIComponent(h)).then(function(){
-      document.getElementById('t').textContent = 'Đăng nhập thành công!';
-      document.getElementById('s').innerHTML = 'Phiên đăng nhập đã được chuyển về ứng dụng <strong>NetTube</strong>.<br>Bạn có thể đóng tab trình duyệt này.';
-      var p = document.getElementById('p');
-      p.style.opacity = '1';
-      p.innerHTML = '<span class="dot"></span>Đã đồng bộ với NetTube';
-      setTimeout(function(){ window.close(); }, 1200);
+      document.getElementById('t').textContent = 'Đăng nhập thành công';
+      document.getElementById('s').innerHTML = 'Tài khoản <strong>NETFLIM</strong> đã được đồng bộ vào ứng dụng <strong>NetTube</strong>. Bạn có thể đóng tab này.';
+      setTimeout(function(){ window.close(); }, 1500);
     });
   } else {
-    document.getElementById('t').textContent = 'Đăng nhập thành công!';
-    document.getElementById('s').textContent = 'Bạn có thể quay lại NetTube và đóng tab này.';
+    document.getElementById('t').textContent = 'Đăng nhập thành công';
+    document.getElementById('s').innerHTML = 'Tài khoản <strong>NETFLIM</strong> đã được đồng bộ vào ứng dụng <strong>NetTube</strong>. Bạn có thể đóng tab này.';
   }
 })();
 </script></body></html>"##;
