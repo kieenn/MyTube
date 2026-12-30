@@ -89,7 +89,7 @@ impl Render for SwitcherPopupView {
                     crate::apps::netflim::webview_macos::hide();
                 }
                 if target != AppId::MyTube {
-                    player(cx).update(cx, |pl, cx| pl.stop(cx));
+                    player(cx).update(cx, |pl, cx| pl.set_paused(true, cx));
                 }
                 switch_app(target, cx);
             }
