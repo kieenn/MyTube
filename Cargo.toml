@@ -1,6 +1,6 @@
 [package]
 name = "streamtube"
-version = "1.1.0"
+version = "1.0.0"
 edition = "2024"
 authors = ["Mai Nguyen Trung Kien"]
 description = "NetTube — Native YouTube & NETFLIM desktop suite in Rust + GPUI"

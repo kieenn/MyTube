@@ -34,7 +34,7 @@ Built in **Rust + GPUI** with native `libmpv` playback, YouTube TV Cast, and sea
 ## Installation (macOS — Apple Silicon)
 
 ### Option 1: One-click `.pkg` Installer *(Recommended)*
-1. Download **`NetTube-1.1.0-macos-arm64.pkg`** from [Releases](https://github.com/kieenn/NetTube/releases/latest).
+1. Download **`NetTube-1.0.0-macos-arm64.pkg`** from [Releases](https://github.com/kieenn/NetTube/releases/latest).
 2. Right-click the `.pkg` → **Open** → click **Continue** → **Install**.
 3. Open **NetTube** from `/Applications` or Spotlight (`⌘ + Space`).
 
@@ -46,7 +46,7 @@ curl -fsSL https://raw.githubusercontent.com/kieenn/NetTube/main/packaging/macos
 ```
 
 ### Option 3: `.dmg` Disk Image
-Download **`NetTube-1.1.0-macos-arm64.dmg`** from [Releases](https://github.com/kieenn/NetTube/releases/latest) and drag **NetTube.app** into **Applications**.
+Download **`NetTube-1.0.0-macos-arm64.dmg`** from [Releases](https://github.com/kieenn/NetTube/releases/latest) and drag **NetTube.app** into **Applications**.
 If macOS shows a Gatekeeper warning for unsigned apps:
 ```bash
 xattr -cr /Applications/NetTube.app
