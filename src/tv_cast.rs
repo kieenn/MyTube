@@ -464,46 +464,76 @@ fn register_dial_pairing_code(
     Ok(())
 }
 
-/// Parses YouTube BrowserChannel length-prefixed JSON chunks:
-/// `<byte_len>\n<json_array>\n...`
-fn parse_bc_chunks(raw: &str) -> Vec<Value> {
-    let mut out = Vec::new();
-    let bytes = raw.as_bytes();
-    let mut i = 0;
-    while i < bytes.len() {
-        while i < bytes.len() && matches!(bytes[i], b'\r' | b'\n' | b' ') {
-            i += 1;
-        }
-        if i >= bytes.len() {
-            break;
-        }
-        let num_start = i;
-        while i < bytes.len() && bytes[i].is_ascii_digit() {
-            i += 1;
-        }
-        if i == num_start {
-            // Fallback: try parsing remaining text as JSON
-            if let Ok(v) = serde_json::from_str::<Value>(&raw[i..]) {
-                out.push(v);
+/// Reads the next BrowserChannel JSON frame from a streaming `BufRead`.
+///
+/// YouTube's BrowserChannel frames are prefixed with a decimal length line
+/// (`<utf16_len>\n<json_array>\n`), where `<utf16_len>` is counted in UTF-16
+/// code units (smaller than UTF-8 bytes whenever Vietnamese/Unicode/emoji
+/// characters appear, e.g. `"iPhone của Kiên"`). Reading by UTF-8 byte count
+/// truncates the JSON and corrupts the stream. Instead, after seeing a length
+/// line we read lines until the accumulated JSON array parses cleanly.
+fn read_next_bc_chunk<R: BufRead>(reader: &mut R) -> Option<Value> {
+    let mut line = String::new();
+    loop {
+        line.clear();
+        match reader.read_line(&mut line) {
+            Ok(0) | Err(_) => return None,
+            Ok(_) => {
+                let trimmed = line.trim();
+                if trimmed.is_empty() {
+                    continue;
+                }
+                if let Ok(len) = trimmed.parse::<usize>() {
+                    if len == 0 || len > 512 * 1024 {
+                        continue;
+                    }
+                    let mut acc = String::new();
+                    while acc.len() < 1024 * 1024 {
+                        line.clear();
+                        match reader.read_line(&mut line) {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) => {
+                                acc.push_str(&line);
+                                if let Ok(v) = serde_json::from_str::<Value>(acc.trim()) {
+                                    return Some(v);
+                                }
+                            }
+                        }
+                    }
+                    if let Ok(v) = serde_json::from_str::<Value>(acc.trim()) {
+                        return Some(v);
+                    }
+                } else if trimmed.starts_with('[') {
+                    // Fallback if a JSON array appears without a length line
+                    let mut acc = line.clone();
+                    if let Ok(v) = serde_json::from_str::<Value>(acc.trim()) {
+                        return Some(v);
+                    }
+                    while acc.len() < 1024 * 1024 {
+                        line.clear();
+                        match reader.read_line(&mut line) {
+                            Ok(0) | Err(_) => break,
+                            Ok(_) => {
+                                acc.push_str(&line);
+                                if let Ok(v) = serde_json::from_str::<Value>(acc.trim()) {
+                                    return Some(v);
+                                }
+                            }
+                        }
+                    }
+                }
             }
-            break;
         }
-        let len: usize = match std::str::from_utf8(&bytes[num_start..i]).ok().and_then(|s| s.parse().ok()) {
-            Some(l) if l > 0 => l,
-            _ => break,
-        };
-        if i < bytes.len() && bytes[i] == b'\r' {
-            i += 1;
-        }
-        if i < bytes.len() && bytes[i] == b'\n' {
-            i += 1;
-        }
-        let end = (i + len).min(bytes.len());
-        let slice = &raw[i..end];
-        if let Ok(v) = serde_json::from_str::<Value>(slice.trim()) {
-            out.push(v);
-        }
-        i = end;
+    }
+}
+
+/// Parses YouTube BrowserChannel length-prefixed JSON chunks:
+/// `<utf16_len>\n<json_array>\n...`
+fn parse_bc_chunks(raw: &str) -> Vec<Value> {
+    let mut reader = BufReader::new(raw.as_bytes());
+    let mut out = Vec::new();
+    while let Some(v) = read_next_bc_chunk(&mut reader) {
+        out.push(v);
     }
     out
 }
@@ -1231,56 +1261,33 @@ fn run_lounge_worker(state: Arc<SharedState>, mut tx: mpsc::Sender<LoungeCommand
             }
 
             let mut reader = BufReader::new(resp.into_body().into_reader());
-            let mut line = String::new();
-            loop {
-                if state.stopped.load(Ordering::Relaxed) {
+            while !state.stopped.load(Ordering::Relaxed) {
+                let Some(chunk) = read_next_bc_chunk(&mut reader) else {
                     break;
-                }
-                line.clear();
-                match reader.read_line(&mut line) {
-                    Ok(0) => break,
-                    Ok(_) => {
-                        let trimmed = line.trim();
-                        if trimmed.is_empty() {
-                            continue;
-                        }
-                        if let Ok(len) = trimmed.parse::<usize>() {
-                            if len == 0 || len > 512 * 1024 {
-                                continue;
+                };
+                if let Some(arr) = chunk.as_array() {
+                    for entry in arr {
+                        if let Some(pair) = entry.as_array() {
+                            if let Some(id) = pair.first().and_then(|v| v.as_u64()) {
+                                aid = aid.max(id);
                             }
-                            let mut buf = vec![0u8; len];
-                            if reader.read_exact(&mut buf).is_err() {
-                                break;
-                            }
-                            if let Ok(chunk) = serde_json::from_slice::<Value>(&buf) {
-                                if let Some(arr) = chunk.as_array() {
-                                    for entry in arr {
-                                        if let Some(pair) = entry.as_array() {
-                                            if let Some(id) = pair.first().and_then(|v| v.as_u64()) {
-                                                aid = aid.max(id);
-                                            }
-                                            if let Some(ev) = pair.get(1).and_then(|v| v.as_array()) {
-                                                if let Some(name) = ev.first().and_then(|v| v.as_str()) {
-                                                    handle_lounge_event(
-                                                        name,
-                                                        ev.get(1),
-                                                        &agent,
-                                                        &state,
-                                                        &screen_secret,
-                                                        &lounge_token,
-                                                        &sid,
-                                                        &gsessionid,
-                                                        &mut tx,
-                                                    );
-                                                }
-                                            }
-                                        }
-                                    }
+                            if let Some(ev) = pair.get(1).and_then(|v| v.as_array()) {
+                                if let Some(name) = ev.first().and_then(|v| v.as_str()) {
+                                    handle_lounge_event(
+                                        name,
+                                        ev.get(1),
+                                        &agent,
+                                        &state,
+                                        &screen_secret,
+                                        &lounge_token,
+                                        &sid,
+                                        &gsessionid,
+                                        &mut tx,
+                                    );
                                 }
                             }
                         }
                     }
-                    Err(_) => break,
                 }
             }
         }
@@ -1563,14 +1570,23 @@ mod tests {
     #[test]
     fn parses_length_prefixed_browserchannel_chunks() {
         let chunk1 = r#"[[0,["c","SID123","",8]],[1,["S","GSID456"]]]"#;
-        let chunk2 = r#"[[2,["setPlaylist",{"videoId":"dQw4w9WgXcQ"}]]]"#;
-        let wire = format!("{}\n{}\n{}\n{}", chunk1.len(), chunk1, chunk2.len(), chunk2);
+        // Simulate UTF-16 length prefix with Vietnamese Unicode characters (UTF-8 bytes > UTF-16 len)
+        let chunk2 = "[[2,[\"remoteConnected\",{\"name\":\"iPhone của Kiên\"}]]\n,[3,[\"setPlaylist\",{\"videoId\":\"dQw4w9WgXcQ\"}]]]";
+        let wire = format!(
+            "{}\n{}\n{}\n{}\n",
+            chunk1.encode_utf16().count(),
+            chunk1,
+            chunk2.encode_utf16().count(),
+            chunk2
+        );
         let parsed = parse_bc_chunks(&wire);
         assert_eq!(parsed.len(), 2);
         assert_eq!(parsed[0][0][1][1], "SID123");
         assert_eq!(parsed[0][1][1][1], "GSID456");
-        assert_eq!(parsed[1][0][1][0], "setPlaylist");
-        assert_eq!(parsed[1][0][1][1]["videoId"], "dQw4w9WgXcQ");
+        assert_eq!(parsed[1][0][1][0], "remoteConnected");
+        assert_eq!(parsed[1][0][1][1]["name"], "iPhone của Kiên");
+        assert_eq!(parsed[1][1][1][0], "setPlaylist");
+        assert_eq!(parsed[1][1][1][1]["videoId"], "dQw4w9WgXcQ");
     }
 
     #[test]
