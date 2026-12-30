@@ -318,7 +318,7 @@ impl Default for Settings {
             sb_actions: sb,
             sb_min_duration: 0.0,
             sb_notify: true,
-            annotations: true,
+            annotations: false,
             aspect_mode: "original".into(),
             always_scrollbars: false,
             middle_click_scroll: false,

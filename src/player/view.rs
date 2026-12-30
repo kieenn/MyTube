@@ -1300,11 +1300,12 @@ impl PlayerView {
         full_height: bool,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        use crate::api::annotations::{Action, Kind};
-        if !store::settings_snapshot().annotations {
-            return None;
-        }
-        let list = self.player.read(cx).annotations.clone();
+        let _ = (time, vsize, mode, full_height, cx);
+        return None;
+        #[allow(unreachable_code)]
+        {
+            use crate::api::annotations::{Action, Kind};
+            let list = self.player.read(cx).annotations.clone();
         if list.is_empty() {
             return None;
         }
@@ -1424,6 +1425,7 @@ impl PlayerView {
             annotations = annotations.child(el);
         }
         Some(layer.child(annotations).into_any_element())
+        }
     }
 
     /// YouTube end-screen cards over the video picture (#334).
@@ -2945,7 +2947,7 @@ impl PlayerView {
                                 cx.refresh_windows();
                             }))
                     })
-                    .when(!pl.annotations.is_empty(), |d| {
+                    .when(false && !pl.annotations.is_empty(), |d| {
                         let on = store::settings_snapshot().annotations;
                         d.child(
                             row("m-ann".into(), Some("message-square"), translate("Annotations").into(), Some(translate(if on { "On" } else { "Off" }).into()), false)

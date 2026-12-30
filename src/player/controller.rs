@@ -1551,9 +1551,7 @@ impl Player {
             None
         };
         cx.notify();
-        if s.annotations {
-            self.load_annotations(cx);
-        }
+        let _ = s.annotations;
         if s.sponsorblock {
             let segment_id = id.clone();
             cx.spawn(async move |this, cx| {
