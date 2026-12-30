@@ -19,8 +19,9 @@ impl Render for HubView {
         let show_traffic_lights = is_macos && !window.is_fullscreen();
         let remember = remember_startup(cx);
 
-        let bg_top: Hsla = rgb(0x0c0a10).into();
-        let bg_bot: Hsla = rgb(0x08080b).into();
+        let bg_top = hsla(352. / 360., 0.55, 0.10, 1.0);
+        let bg_mid: Hsla = rgb(0x0a0a0e).into();
+        let bg_bot: Hsla = rgb(0x07070a).into();
         let card_top = hsla(0., 0., 1., 0.055);
         let card_bot = hsla(0., 0., 1., 0.02);
         let card_hover_bg = hsla(0., 0., 1., 0.08);
@@ -38,20 +39,19 @@ impl Render for HubView {
             .bg(linear_gradient(
                 180.,
                 linear_color_stop(bg_top, 0.),
-                linear_color_stop(bg_bot, 1.),
+                linear_color_stop(bg_mid, 0.38),
             ))
             .text_color(text_main)
-            // Subtle cinematic ambient glow at top center
+            // Subtle bottom fade to deep dark canvas
             .child(
                 div()
                     .absolute()
-                    .top(px(-140.))
-                    .left(relative(0.5))
-                    .ml(px(-320.))
-                    .w(px(640.))
-                    .h(px(300.))
-                    .rounded_full()
-                    .bg(hsla(352. / 360., 0.9, 0.48, 0.09)),
+                    .inset_0()
+                    .bg(linear_gradient(
+                        180.,
+                        linear_color_stop(hsla(0., 0., 0., 0.), 0.35),
+                        linear_color_stop(bg_bot, 1.),
+                    )),
             )
             // Draggable macOS/Windows top bar
             .child(
@@ -201,17 +201,6 @@ impl Render for HubView {
                                     .flex()
                                     .flex_col()
                                     .gap_5()
-                                    // Subtle top accent highlight bar that brightens on hover
-                                    .child(
-                                        div()
-                                            .absolute()
-                                            .top_0()
-                                            .left_0()
-                                            .right_0()
-                                            .h(px(2.))
-                                            .bg(accent_hsla.opacity(0.28))
-                                            .group_hover("hub-card", move |s| s.bg(accent_hsla)),
-                                    )
                                     // Top row: sleek dark-glass icon tile + CTA pill
                                     .child(
                                         div()
