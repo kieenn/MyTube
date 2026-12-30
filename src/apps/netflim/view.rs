@@ -2123,15 +2123,22 @@ impl Render for NetflimView {
                                             let pos = ev.position();
                                             let x = f32::from(pos.x) as f64;
                                             let y = (f32::from(pos.y) as f64).max(BAR_H - 4.0);
-                                            if let Some(target) =
-                                                crate::apps::netflim::webview_macos::popup_app_switcher(
+                                            if let Some(rx) =
+                                                crate::apps::netflim::webview_macos::popup_app_switcher_async(
                                                     window, x, y,
                                                 )
                                             {
-                                                if target != AppId::Netflim {
-                                                    crate::apps::netflim::webview_macos::hide();
-                                                    switch_app(target, cx);
-                                                }
+                                                cx.spawn(async move |cx| {
+                                                    if let Ok(Some(target)) = rx.await {
+                                                        if target != AppId::Netflim {
+                                                            crate::apps::netflim::webview_macos::hide();
+                                                            let _ = cx.update(|cx| {
+                                                                switch_app(target, cx);
+                                                            });
+                                                        }
+                                                    }
+                                                })
+                                                .detach();
                                             }
                                         }),
                                 )

@@ -605,75 +605,116 @@ define_class!(
     }
 );
 
-/// Pops up a native macOS `NSMenu` directly over the `WKWebView` so the `⊞`
-/// App Switcher works identically to MyTube's dropdown without Z-order clipping.
-pub fn popup_app_switcher(window: &gpui_kit::Window, x: f64, y: f64) -> Option<AppId> {
+struct PopupMenuReq {
+    parent: usize,
+    x: f64,
+    y: f64,
+    tx: futures::channel::oneshot::Sender<Option<AppId>>,
+}
+
+extern "C" fn run_popup_menu_on_main(ctx: *mut std::ffi::c_void) {
+    if ctx.is_null() {
+        return;
+    }
+    let req = unsafe { Box::from_raw(ctx as *mut PopupMenuReq) };
+    let picked = unsafe { show_ns_menu(req.parent as *mut AnyObject, req.x, req.y) };
+    let _ = req.tx.send(picked);
+}
+
+/// Schedules the native macOS `NSMenu` on the next main-queue turn (AFTER GPUI
+/// releases its `&mut App` borrow from `on_click`) so background `cx.spawn`
+/// tasks (like `tv_cast`) never hit a `RefCell` re-entrancy panic while the
+/// menu is open.
+pub fn popup_app_switcher_async(
+    window: &gpui_kit::Window,
+    x: f64,
+    y: f64,
+) -> Option<futures::channel::oneshot::Receiver<Option<AppId>>> {
     let parent = ns_view_ptr(window)?;
+    let (tx, rx) = futures::channel::oneshot::channel();
+    let boxed = Box::new(PopupMenuReq {
+        parent: parent as usize,
+        x,
+        y,
+        tx,
+    });
     unsafe {
-        let cls_menu = AnyClass::get(c"NSMenu")?;
-        let cls_item = AnyClass::get(c"NSMenuItem")?;
+        dispatch_async_f(
+            std::ptr::addr_of!(_dispatch_main_q),
+            Box::into_raw(boxed) as *mut std::ffi::c_void,
+            run_popup_menu_on_main,
+        );
+    }
+    Some(rx)
+}
 
-        let menu: *mut AnyObject = msg_send![cls_menu, new];
-        if menu.is_null() {
-            return None;
-        }
-        let target: *mut AnyObject = msg_send![MenuTarget::class(), new];
-        let empty = NSString::from_str("");
+unsafe fn show_ns_menu(parent: *mut AnyObject, x: f64, y: f64) -> Option<AppId> {
+    if parent.is_null() {
+        return None;
+    }
+    let cls_menu = AnyClass::get(c"NSMenu")?;
+    let cls_item = AnyClass::get(c"NSMenuItem")?;
 
-        let add_item = |title: &str, tag: isize, checked: bool| {
-            let ns_title = NSString::from_str(title);
-            let item: *mut AnyObject = msg_send![cls_item, alloc];
-            let item: *mut AnyObject = msg_send![
-                item,
-                initWithTitle: &*ns_title,
-                action: sel!(pickApp:),
-                keyEquivalent: &*empty
-            ];
-            if !item.is_null() {
-                let _: () = msg_send![item, setTarget: target];
-                let _: () = msg_send![item, setTag: tag];
-                if checked {
-                    let _: () = msg_send![item, setState: 1isize];
-                }
-                let _: () = msg_send![menu, addItem: item];
-                let _: () = msg_send![item, release];
-            }
-        };
+    let menu: *mut AnyObject = msg_send![cls_menu, new];
+    if menu.is_null() {
+        return None;
+    }
+    let target: *mut AnyObject = msg_send![MenuTarget::class(), new];
+    let empty = NSString::from_str("");
 
-        add_item("MyTube", 1, false);
-        add_item("NETFLIM", 2, true);
-        let sep: *mut AnyObject = msg_send![cls_item, separatorItem];
-        if !sep.is_null() {
-            let _: () = msg_send![menu, addItem: sep];
-        }
-        add_item("Màn hình chọn App (Hub)", 3, false);
-
-        let bounds: NSRect = msg_send![parent, bounds];
-        let flipped: Bool = msg_send![parent, isFlipped];
-        let pt_y = if flipped.as_bool() {
-            y
-        } else {
-            (bounds.size.height - y).max(0.0)
-        };
-        let loc = NSPoint::new(x, pt_y);
-
-        PICKED_APP_TAG.store(0, Ordering::SeqCst);
-        let nil: *mut AnyObject = std::ptr::null_mut();
-        let _: Bool = msg_send![
-            menu,
-            popUpMenuPositioningItem: nil,
-            atLocation: loc,
-            inView: parent
+    let add_item = |title: &str, tag: isize, checked: bool| {
+        let ns_title = NSString::from_str(title);
+        let item: *mut AnyObject = msg_send![cls_item, alloc];
+        let item: *mut AnyObject = msg_send![
+            item,
+            initWithTitle: &*ns_title,
+            action: sel!(pickApp:),
+            keyEquivalent: &*empty
         ];
-
-        let _: () = msg_send![menu, release];
-        let _: () = msg_send![target, release];
-
-        match PICKED_APP_TAG.swap(0, Ordering::SeqCst) {
-            1 => Some(AppId::MyTube),
-            2 => Some(AppId::Netflim),
-            3 => Some(AppId::Hub),
-            _ => None,
+        if !item.is_null() {
+            let _: () = msg_send![item, setTarget: target];
+            let _: () = msg_send![item, setTag: tag];
+            if checked {
+                let _: () = msg_send![item, setState: 1isize];
+            }
+            let _: () = msg_send![menu, addItem: item];
+            let _: () = msg_send![item, release];
         }
+    };
+
+    add_item("MyTube", 1, false);
+    add_item("NETFLIM", 2, true);
+    let sep: *mut AnyObject = msg_send![cls_item, separatorItem];
+    if !sep.is_null() {
+        let _: () = msg_send![menu, addItem: sep];
+    }
+    add_item("Màn hình chọn App (Hub)", 3, false);
+
+    let bounds: NSRect = msg_send![parent, bounds];
+    let flipped: Bool = msg_send![parent, isFlipped];
+    let pt_y = if flipped.as_bool() {
+        y
+    } else {
+        (bounds.size.height - y).max(0.0)
+    };
+    let loc = NSPoint::new(x, pt_y);
+
+    PICKED_APP_TAG.store(0, Ordering::SeqCst);
+    let nil: *mut AnyObject = std::ptr::null_mut();
+    let _: Bool = msg_send![
+        menu,
+        popUpMenuPositioningItem: nil,
+        atLocation: loc,
+        inView: parent
+    ];
+
+    let _: () = msg_send![menu, release];
+    let _: () = msg_send![target, release];
+
+    match PICKED_APP_TAG.swap(0, Ordering::SeqCst) {
+        1 => Some(AppId::MyTube),
+        2 => Some(AppId::Netflim),
+        3 => Some(AppId::Hub),
+        _ => None,
     }
 }
