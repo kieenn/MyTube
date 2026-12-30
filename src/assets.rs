@@ -29,6 +29,8 @@ const EXTRA: &[(&str, &str)] = &[
 ];
 
 const NETFLIM_MARK_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 40" fill="none"><rect x="0" y="0" width="8.5" height="40" fill="#B20710"/><rect x="19.5" y="0" width="8.5" height="40" fill="#B20710"/><polygon points="0,40 8.5,40 28,0 19.5,0" fill="#E50914"/></svg>"##;
+const NETTUBE_PILL_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 42 30"><rect width="42" height="30" rx="9" fill="currentColor"/></svg>"##;
+const NETTUBE_RIBBON_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 42 30"><defs><clipPath id="p"><rect width="42" height="30" rx="9"/></clipPath></defs><g clip-path="url(#p)" fill="currentColor"><rect x="0" y="0" width="13" height="30"/><rect x="29" y="0" width="13" height="30"/><polygon points="7,30 15,30 35,0 27,0"/></g></svg>"##;
 
 pub struct Assets;
 
@@ -39,6 +41,12 @@ impl AssetSource for Assets {
         }
         if path == "brand/nettube-mark.svg" {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/nettube-mark.svg"))));
+        }
+        if path == "brand/nettube-pill.svg" {
+            return Ok(Some(Cow::Borrowed(NETTUBE_PILL_SVG.as_bytes())));
+        }
+        if path == "brand/nettube-ribbon.svg" {
+            return Ok(Some(Cow::Borrowed(NETTUBE_RIBBON_SVG.as_bytes())));
         }
         if path == "brand/app-icon.png" {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/logo.png"))));

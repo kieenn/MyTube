@@ -490,6 +490,55 @@ pub fn logo(height: Pixels) -> Div {
         .child(icon("play-fill").size(tri).text_color(white()))
 }
 
+/// Crisp native-vector NetTube hybrid mark (Netflix-ribbon + YouTube-play pill),
+/// rendered via GPUI's 1:1 physical-pixel `svg()` renderer so it stays razor-sharp
+/// at every Windows DPI without `img()` bitmap downscaling.
+pub fn nettube_logo(height: Pixels) -> Div {
+    let w = (f32::from(height) * 1.4).round();
+    let h = f32::from(height).round();
+    let tri = (h * 0.50).round();
+    div()
+        .relative()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w(px(w))
+        .h(px(h))
+        .child(
+            svg()
+                .path("brand/nettube-pill.svg")
+                .w(px(w))
+                .h(px(h))
+                .text_color(rgb(0x9E0B1A)),
+        )
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    svg()
+                        .path("brand/nettube-ribbon.svg")
+                        .w(px(w))
+                        .h(px(h))
+                        .text_color(rgb(0xFF0033)),
+                ),
+        )
+        .child(
+            div()
+                .absolute()
+                .inset_0()
+                .flex()
+                .items_center()
+                .justify_center()
+                .pl(px(1.))
+                .child(icon("play-fill").size(px(tri)).text_color(white())),
+        )
+}
+
 /// Exact NETFLIM mirrored-N ("И") BrandMark from `kieenn/web-film/BrandMark.tsx`.
 pub fn netflim_logo(height: Pixels) -> Div {
     let w = height * 0.70;

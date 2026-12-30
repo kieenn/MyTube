@@ -77,20 +77,18 @@ impl Render for HubView {
                         div()
                             .flex()
                             .items_center()
-                            .gap_2()
-                            .child(
-                                img(SharedString::from("brand/nettube-mark.svg"))
-                                    .size(px(26.))
-                                    .flex_none(),
-                            )
+                            .gap_2p5()
+                            .child(crate::ui::nettube_logo(px(22.)))
                             .child(
                                 div()
                                     .flex()
-                                    .items_baseline()
-                                    .text_size(px(15.5))
-                                    .font_weight(FontWeight::BOLD)
-                                    .child(div().text_color(rgb(0xf4f4f6)).child("Net"))
-                                    .child(div().text_color(rgb(0xFF0033)).child("Tube")),
+                                    .items_center()
+                                    .h(px(22.))
+                                    .text_size(px(18.))
+                                    .line_height(px(22.))
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(rgb(0xf4f4f6))
+                                    .child("NetTube"),
                             ),
                     )
                     .child(div().flex_1())
