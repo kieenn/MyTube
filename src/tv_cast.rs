@@ -30,6 +30,7 @@ const LOUNGE_UA: &str = "Mozilla/5.0 (SMART-TV; Linux; Tizen 6.5) AppleWebKit/53
 
 const KV_ENABLED: &str = "tv_cast_enabled";
 const KV_SCREEN_ID: &str = "tv_cast_screen_id";
+const KV_SCREEN_SECRET: &str = "tv_cast_screen_secret";
 const KV_DEVICE_ID: &str = "tv_cast_device_id";
 
 const SSDP_MULTICAST_IP: Ipv4Addr = Ipv4Addr::new(239, 255, 255, 250);
@@ -81,6 +82,7 @@ struct SharedState {
     playback: Mutex<PlaybackSnapshot>,
     lounge_token: Mutex<Option<String>>,
     screen_id: String,
+    screen_secret: String,
     device_id: String,
     screen_name: String,
     sid: Mutex<Option<String>>,
@@ -172,6 +174,7 @@ pub(crate) fn start(window: AnyWindowHandle, cx: &mut App) {
         id
     });
     let screen_id = store::kv_get(KV_SCREEN_ID).unwrap_or_default();
+    let screen_secret = store::kv_get(KV_SCREEN_SECRET).unwrap_or_default();
     let screen_name = default_screen_name();
 
     let state = Arc::new(SharedState {
@@ -188,6 +191,7 @@ pub(crate) fn start(window: AnyWindowHandle, cx: &mut App) {
         playback: Mutex::new(PlaybackSnapshot::default()),
         lounge_token: Mutex::new(None),
         screen_id,
+        screen_secret,
         device_id,
         screen_name,
         sid: Mutex::new(None),
@@ -344,17 +348,36 @@ fn post_form(agent: &ureq::Agent, url: &str, pairs: &[(&str, &str)]) -> Result<(
     Ok((status, text))
 }
 
-fn ensure_screen_id(agent: &ureq::Agent, existing: &str) -> Result<String> {
-    if !existing.is_empty() {
-        return Ok(existing.to_string());
+fn ensure_screen_identity(
+    agent: &ureq::Agent,
+    existing_id: &str,
+    existing_secret: &str,
+) -> Result<(String, String)> {
+    if !existing_id.is_empty() && !existing_secret.is_empty() {
+        return Ok((existing_id.to_string(), existing_secret.to_string()));
     }
-    let (status, text) = post_form(agent, &format!("{LOUNGE_BASE}/pairing/generate_screen_id"), &[])?;
-    let id = text.trim().to_string();
-    if status >= 400 || id.is_empty() {
+    let (status, text) = post_form(
+        agent,
+        &format!("{LOUNGE_BASE}/pairing/generate_screen_id?enable_screen_id_secret_generation=true"),
+        &[],
+    )?;
+    if status >= 400 {
         return Err(anyhow!("generate_screen_id failed (HTTP {status})"));
     }
+    let json: Value = serde_json::from_str(&text).context("invalid generate_screen_id json")?;
+    let id = json["screenId"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow!("missing screenId"))?
+        .to_string();
+    let secret = json["screenIdSecret"]
+        .as_str()
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| anyhow!("missing screenIdSecret"))?
+        .to_string();
     store::kv_set(KV_SCREEN_ID, &id);
-    Ok(id)
+    store::kv_set(KV_SCREEN_SECRET, &secret);
+    Ok((id, secret))
 }
 
 fn fetch_lounge_token(agent: &ureq::Agent, screen_id: &str) -> Result<String> {
@@ -376,6 +399,7 @@ fn fetch_lounge_token(agent: &ureq::Agent, screen_id: &str) -> Result<String> {
 fn fetch_pairing_code(
     agent: &ureq::Agent,
     screen_id: &str,
+    screen_secret: &str,
     lounge_token: &str,
     screen_name: &str,
 ) -> Result<String> {
@@ -387,6 +411,7 @@ fn fetch_pairing_code(
             ("app", LOUNGE_APP),
             ("lounge_token", lounge_token),
             ("screen_id", screen_id),
+            ("screenIdSecret", screen_secret),
             ("screen_name", screen_name),
         ],
     )?;
@@ -400,6 +425,7 @@ fn fetch_pairing_code(
 fn register_dial_pairing_code(
     agent: &ureq::Agent,
     screen_id: &str,
+    screen_secret: &str,
     lounge_token: &str,
     screen_name: &str,
     pairing_code: &str,
@@ -413,6 +439,7 @@ fn register_dial_pairing_code(
             ("lounge_token", lounge_token),
             ("pairing_code", pairing_code),
             ("screen_id", screen_id),
+            ("screenIdSecret", screen_secret),
             ("screen_name", screen_name),
         ],
     )?;
@@ -469,6 +496,7 @@ fn parse_bc_chunks(raw: &str) -> Vec<Value> {
 fn bind_lounge_session(
     agent: &ureq::Agent,
     state: &SharedState,
+    screen_secret: &str,
     lounge_token: &str,
 ) -> Result<(String, String, u64)> {
     let rid = state.rid.fetch_add(1, Ordering::Relaxed);
@@ -481,6 +509,7 @@ fn bind_lounge_session(
         ("capabilities", "que,dsdtr,atp,vsp"),
         ("mdx-version", "3"),
         ("loungeIdToken", lounge_token),
+        ("screenIdSecret", screen_secret),
         ("VER", "8"),
         ("v", "2"),
         ("RID", &rid.to_string()),
@@ -535,6 +564,7 @@ fn bind_lounge_session(
 fn send_lounge_event(
     agent: &ureq::Agent,
     state: &SharedState,
+    screen_secret: &str,
     lounge_token: &str,
     sid: &str,
     gsessionid: &str,
@@ -550,6 +580,7 @@ fn send_lounge_event(
         ("app", LOUNGE_APP),
         ("mdx-version", "3"),
         ("loungeIdToken", lounge_token),
+        ("screenIdSecret", screen_secret),
         ("VER", "8"),
         ("v", "2"),
         ("SID", sid),
@@ -572,6 +603,7 @@ fn send_lounge_event(
 fn report_now_playing(
     agent: &ureq::Agent,
     state: &SharedState,
+    screen_secret: &str,
     lounge_token: &str,
     sid: &str,
     gsessionid: &str,
@@ -591,6 +623,7 @@ fn report_now_playing(
         send_lounge_event(
             agent,
             state,
+            screen_secret,
             lounge_token,
             sid,
             gsessionid,
@@ -606,6 +639,7 @@ fn report_now_playing(
     send_lounge_event(
         agent,
         state,
+        screen_secret,
         lounge_token,
         sid,
         gsessionid,
@@ -619,6 +653,7 @@ fn report_now_playing(
     send_lounge_event(
         agent,
         state,
+        screen_secret,
         lounge_token,
         sid,
         gsessionid,
@@ -635,6 +670,7 @@ fn handle_lounge_event(
     payload: Option<&Value>,
     agent: &ureq::Agent,
     state: &SharedState,
+    screen_secret: &str,
     lounge_token: &str,
     sid: &str,
     gsessionid: &str,
@@ -664,11 +700,11 @@ fn handle_lounge_event(
         }
         "play" => {
             let _ = tx.try_send(LoungeCommand::Play);
-            report_now_playing(agent, state, lounge_token, sid, gsessionid);
+            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
         }
         "pause" => {
             let _ = tx.try_send(LoungeCommand::Pause);
-            report_now_playing(agent, state, lounge_token, sid, gsessionid);
+            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
         }
         "seekTo" => {
             if let Some(obj) = payload {
@@ -702,7 +738,7 @@ fn handle_lounge_event(
             let _ = tx.try_send(LoungeCommand::StopVideo);
         }
         "getNowPlaying" => {
-            report_now_playing(agent, state, lounge_token, sid, gsessionid);
+            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
         }
         "loungeStatus" => {
             if let Some(obj) = payload {
@@ -733,7 +769,7 @@ fn handle_lounge_event(
                     let _ = tx.try_send(LoungeCommand::StatusChanged);
                 }
                 if !remotes.is_empty() {
-                    report_now_playing(agent, state, lounge_token, sid, gsessionid);
+                    report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
                 }
             }
         }
@@ -745,22 +781,24 @@ fn run_lounge_worker(state: Arc<SharedState>, mut tx: mpsc::Sender<LoungeCommand
     let agent = short_agent();
     let poll_agent = long_poll_agent();
 
-    let screen_id = match ensure_screen_id(&agent, &state.screen_id) {
-        Ok(id) => id,
-        Err(e) => {
-            state.status.lock().error = Some(format!("TV Cast init failed: {e}"));
-            let _ = tx.try_send(LoungeCommand::StatusChanged);
-            return;
-        }
-    };
+    let (screen_id, screen_secret) =
+        match ensure_screen_identity(&agent, &state.screen_id, &state.screen_secret) {
+            Ok(pair) => pair,
+            Err(e) => {
+                state.status.lock().error = Some(format!("TV Cast init failed: {e}"));
+                let _ = tx.try_send(LoungeCommand::StatusChanged);
+                return;
+            }
+        };
 
     // Start local DIAL + SSDP discovery server so the YouTube mobile app sees MyTube on Wi-Fi
     let dial_state = state.clone();
     let dial_screen_id = screen_id.clone();
+    let dial_screen_secret = screen_secret.clone();
     let dial_tx = tx.clone();
     let _ = std::thread::Builder::new()
         .name("tv-cast-dial".into())
-        .spawn(move || run_dial_and_ssdp(dial_state, dial_screen_id, dial_tx));
+        .spawn(move || run_dial_and_ssdp(dial_state, dial_screen_id, dial_screen_secret, dial_tx));
 
     let mut backoff = Duration::from_secs(2);
 
@@ -779,7 +817,13 @@ fn run_lounge_worker(state: Arc<SharedState>, mut tx: mpsc::Sender<LoungeCommand
             }
         };
 
-        if let Ok(code) = fetch_pairing_code(&agent, &screen_id, &lounge_token, &state.screen_name) {
+        if let Ok(code) = fetch_pairing_code(
+            &agent,
+            &screen_id,
+            &screen_secret,
+            &lounge_token,
+            &state.screen_name,
+        ) {
             let mut st = state.status.lock();
             st.pairing_code = Some(code);
             st.error = None;
@@ -787,26 +831,33 @@ fn run_lounge_worker(state: Arc<SharedState>, mut tx: mpsc::Sender<LoungeCommand
             let _ = tx.try_send(LoungeCommand::StatusChanged);
         }
 
-        let (sid, gsessionid, mut aid) = match bind_lounge_session(&agent, &state, &lounge_token) {
-            Ok(s) => {
-                backoff = Duration::from_secs(2);
-                s
-            }
-            Err(e) => {
-                state.status.lock().error = Some(format!("Lounge bind error: {e}"));
-                let _ = tx.try_send(LoungeCommand::StatusChanged);
-                sleep_interruptible(&state.stopped, backoff);
-                backoff = (backoff * 2).min(Duration::from_secs(30));
-                continue;
-            }
-        };
+        let (sid, gsessionid, mut aid) =
+            match bind_lounge_session(&agent, &state, &screen_secret, &lounge_token) {
+                Ok(s) => {
+                    backoff = Duration::from_secs(2);
+                    s
+                }
+                Err(e) => {
+                    state.status.lock().error = Some(format!("Lounge bind error: {e}"));
+                    let _ = tx.try_send(LoungeCommand::StatusChanged);
+                    sleep_interruptible(&state.stopped, backoff);
+                    backoff = (backoff * 2).min(Duration::from_secs(30));
+                    continue;
+                }
+            };
 
         let mut last_state_sync = Instant::now();
 
         // Long-poll loop
         while !state.stopped.load(Ordering::Relaxed) {
             if state.refresh_code_req.swap(false, Ordering::Relaxed) {
-                if let Ok(code) = fetch_pairing_code(&agent, &screen_id, &lounge_token, &state.screen_name) {
+                if let Ok(code) = fetch_pairing_code(
+                    &agent,
+                    &screen_id,
+                    &screen_secret,
+                    &lounge_token,
+                    &state.screen_name,
+                ) {
                     state.status.lock().pairing_code = Some(code);
                     let _ = tx.try_send(LoungeCommand::StatusChanged);
                 }
@@ -815,7 +866,7 @@ fn run_lounge_worker(state: Arc<SharedState>, mut tx: mpsc::Sender<LoungeCommand
             if last_state_sync.elapsed() >= Duration::from_secs(4)
                 && !state.status.lock().connected_devices.is_empty()
             {
-                report_now_playing(&agent, &state, &lounge_token, &sid, &gsessionid);
+                report_now_playing(&agent, &state, &screen_secret, &lounge_token, &sid, &gsessionid);
                 last_state_sync = Instant::now();
             }
 
@@ -826,6 +877,7 @@ fn run_lounge_worker(state: Arc<SharedState>, mut tx: mpsc::Sender<LoungeCommand
                 ("app", LOUNGE_APP),
                 ("mdx-version", "3"),
                 ("loungeIdToken", &lounge_token),
+                ("screenIdSecret", &screen_secret),
                 ("VER", "8"),
                 ("v", "2"),
                 ("RID", "rpc"),
@@ -893,6 +945,7 @@ fn run_lounge_worker(state: Arc<SharedState>, mut tx: mpsc::Sender<LoungeCommand
                                                         ev.get(1),
                                                         &agent,
                                                         &state,
+                                                        &screen_secret,
                                                         &lounge_token,
                                                         &sid,
                                                         &gsessionid,
@@ -932,7 +985,12 @@ fn primary_lan_ipv4() -> Option<Ipv4Addr> {
             _ => None,
         })
         .collect();
-    addrs.sort_unstable();
+    // Prefer 192.168.x.x (home/office Wi-Fi) over 10.x.x.x and 172.16-31.x.x (Docker/VPN)
+    addrs.sort_by_key(|ip| match ip.octets() {
+        [192, 168, ..] => (0u8, *ip),
+        [10, ..] => (1u8, *ip),
+        _ => (2u8, *ip),
+    });
     addrs.into_iter().next()
 }
 
@@ -983,6 +1041,7 @@ fn build_ssdp_response(location: &str, device_id: &str, st: &str) -> String {
 fn run_dial_and_ssdp(
     state: Arc<SharedState>,
     screen_id: String,
+    screen_secret: String,
     mut tx: mpsc::Sender<LoungeCommand>,
 ) {
     let Some(lan_ip) = primary_lan_ipv4() else {
@@ -1019,6 +1078,7 @@ fn run_dial_and_ssdp(
                     &agent,
                     &state,
                     &screen_id,
+                    &screen_secret,
                     &apps_url,
                     &mut tx,
                 );
@@ -1036,6 +1096,7 @@ fn handle_dial_http(
     agent: &ureq::Agent,
     state: &SharedState,
     screen_id: &str,
+    screen_secret: &str,
     apps_url: &str,
     tx: &mut mpsc::Sender<LoungeCommand>,
 ) -> std::io::Result<()> {
@@ -1104,6 +1165,7 @@ fn handle_dial_http(
                     let _ = register_dial_pairing_code(
                         agent,
                         screen_id,
+                        screen_secret,
                         &token,
                         &state.screen_name,
                         &code,
