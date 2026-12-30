@@ -157,6 +157,7 @@ fn main() {
                 titlebar: Some(TitlebarOptions {
                     title: Some("MyTube".into()),
                     appears_transparent: true,
+                    traffic_light_position: Some(point(px(14.), px(22.))),
                     ..Default::default()
                 }),
                 window_min_size: Some(size(px(720.), px(480.))),

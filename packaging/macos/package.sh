@@ -31,19 +31,110 @@ mkdir -p "$APP_DIR/Contents/MacOS" "$APP_DIR/Contents/Resources" "$APP_DIR/Conte
 cp "$BIN_PATH" "$APP_DIR/Contents/MacOS/mytube"
 chmod +x "$APP_DIR/Contents/MacOS/mytube"
 
-# Generate AppIcon.icns from assets/logo.svg (fallback to assets/logo.png)
+# Generate crisp, centered 1024x1024 macOS AppIcon.icns using CoreGraphics
 ICONSET_DIR="$STAGE_DIR/AppIcon.iconset"
 mkdir -p "$ICONSET_DIR"
 BASE_PNG="$STAGE_DIR/logo-1024.png"
-if command -v qlmanage >/dev/null 2>&1 && [ -f "$ROOT_DIR/assets/logo.svg" ]; then
-  qlmanage -t -s 1024 -o "$STAGE_DIR" "$ROOT_DIR/assets/logo.svg" >/dev/null 2>&1 || true
-  if [ -f "$STAGE_DIR/logo.svg.png" ]; then
-    mv "$STAGE_DIR/logo.svg.png" "$BASE_PNG"
-  fi
-fi
-if [ ! -f "$BASE_PNG" ]; then
-  cp "$ROOT_DIR/assets/logo.png" "$BASE_PNG"
-fi
+
+swift - "$BASE_PNG" <<'SWIFT'
+import AppKit
+
+let outPath = CommandLine.arguments[1]
+let size = 1024
+let rep = NSBitmapImageRep(
+    bitmapDataPlanes: nil,
+    pixelsWide: size,
+    pixelsHigh: size,
+    bitsPerSample: 8,
+    samplesPerPixel: 4,
+    hasAlpha: true,
+    isPlanar: false,
+    colorSpaceName: .deviceRGB,
+    bytesPerRow: 0,
+    bitsPerPixel: 0
+)!
+rep.size = NSSize(width: size, height: size)
+
+NSGraphicsContext.saveGraphicsState()
+NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+let ctx = NSGraphicsContext.current!.cgContext
+
+// Clear background
+ctx.clear(CGRect(x: 0, y: 0, width: size, height: size))
+
+// macOS squircle background (824x824 centered in 1024x1024)
+let cardRect = CGRect(x: 100, y: 100, width: 824, height: 824)
+let cardPath = NSBezierPath(roundedRect: cardRect, xRadius: 185, yRadius: 185)
+ctx.saveGState()
+ctx.setShadow(offset: CGSize(width: 0, height: -14), blur: 28, color: NSColor(white: 0, alpha: 0.22).cgColor)
+NSColor.white.setFill()
+cardPath.fill()
+ctx.restoreGState()
+
+// Subtle light gradient inside the squircle
+ctx.saveGState()
+cardPath.addClip()
+let bgGrad = NSGradient(
+    starting: NSColor(srgbRed: 1.0, green: 1.0, blue: 1.0, alpha: 1.0),
+    ending: NSColor(srgbRed: 0.93, green: 0.93, blue: 0.95, alpha: 1.0)
+)!
+bgGrad.draw(in: cardRect, angle: -90)
+ctx.restoreGState()
+
+// Centered MyTube red rounded badge (600x430 centered at 512,512)
+let badgeW: CGFloat = 600
+let badgeH: CGFloat = 430
+let badgeRect = CGRect(
+    x: (CGFloat(size) - badgeW) / 2.0,
+    y: (CGFloat(size) - badgeH) / 2.0,
+    width: badgeW,
+    height: badgeH
+)
+let badgePath = NSBezierPath(roundedRect: badgeRect, xRadius: 122, yRadius: 122)
+ctx.saveGState()
+badgePath.addClip()
+let redGrad = NSGradient(
+    starting: NSColor(srgbRed: 1.0, green: 0.118, blue: 0.259, alpha: 1.0),
+    ending: NSColor(srgbRed: 0.898, green: 0.0, blue: 0.153, alpha: 1.0)
+)!
+redGrad.draw(in: badgeRect, angle: -45)
+ctx.restoreGState()
+
+// Centered white play triangle (optically centered slightly right inside badge)
+let tri = NSBezierPath()
+let cx = CGFloat(size) / 2.0 + 14.0
+let cy = CGFloat(size) / 2.0
+let triH: CGFloat = 176.0
+let triW: CGFloat = 152.0
+let r: CGFloat = 14.0
+
+let p1 = CGPoint(x: cx - triW * 0.5, y: cy + triH * 0.5)
+let p2 = CGPoint(x: cx - triW * 0.5, y: cy - triH * 0.5)
+let p3 = CGPoint(x: cx + triW * 0.5, y: cy)
+
+func lerp(_ a: CGPoint, _ b: CGPoint, _ d: CGFloat) -> CGPoint {
+    let dx = b.x - a.x, dy = b.y - a.y
+    let len = hypot(dx, dy)
+    return CGPoint(x: a.x + dx / len * d, y: a.y + dy / len * d)
+}
+
+tri.move(to: lerp(p1, p2, r))
+tri.line(to: lerp(p2, p1, r))
+tri.curve(to: lerp(p2, p3, r), controlPoint1: p2, controlPoint2: p2)
+tri.line(to: lerp(p3, p2, r))
+tri.curve(to: lerp(p3, p1, r), controlPoint1: p3, controlPoint2: p3)
+tri.line(to: lerp(p1, p3, r))
+tri.curve(to: lerp(p1, p2, r), controlPoint1: p1, controlPoint2: p1)
+tri.close()
+
+NSColor.white.setFill()
+tri.fill()
+
+NSGraphicsContext.restoreGraphicsState()
+
+let pngData = rep.representation(using: .png, properties: [:])!
+try! pngData.write(to: URL(fileURLWithPath: outPath))
+SWIFT
 
 for size in 16 32 128 256 512; do
   sips -z "$size" "$size" "$BASE_PNG" --out "$ICONSET_DIR/icon_${size}x${size}.png" >/dev/null

@@ -3559,7 +3559,7 @@ impl AppView {
             self.forward(window, cx);
             return;
         }
-        if m.control && (k == "l" || k == "k") || k == "/" {
+        if (m.control || m.platform) && (k == "l" || k == "k") || k == "/" {
             let fh = self.search.read(cx).focus_handle(cx);
             window.focus(&fh, cx);
             return;
@@ -3766,13 +3766,17 @@ impl AppView {
         let wide = width >= rem * 56.;
         let search_focused = self.search.read(cx).focus_handle(cx).is_focused(window);
         let search_empty = self.search.read(cx).value().is_empty();
+        let is_macos = cfg!(target_os = "macos");
+        let show_traffic_lights = is_macos && !window.is_fullscreen();
         let bar = div()
             .id("topbar")
             .flex()
             .flex_none()
             .items_center()
             .h(rems(3.5))
-            .pl_3()
+            .when(show_traffic_lights, |d| d.pl(px(80.)))
+            .when(!show_traffic_lights, |d| d.pl_3())
+            .when(is_macos, |d| d.pr_3())
             .bg(p.bg)
             .border_b_1()
             .border_color(p.border.opacity(0.45))
@@ -3932,7 +3936,7 @@ impl AppView {
                                                 .border_color(if p.dark { hsla(0., 0., 1., 0.1) } else { hsla(0., 0., 0., 0.1) })
                                                 .text_xs()
                                                 .text_color(p.text3)
-                                                .child("Ctrl+K"),
+                                                .child(if cfg!(target_os = "macos") { "⌘K" } else { "Ctrl+K" }),
                                         )
                                     }),
                             )
@@ -4050,8 +4054,10 @@ impl AppView {
                             .on_click(cx.listener(|this, _, window, cx| this.go(Route::Settings, window, cx))),
                     )
                     .child(self.account_button(!wide, cx))
-                    .child(div().w(px(1.)).h_5().ml_2().mr_1().bg(p.border))
-                    .child(window_controls(maximized, cx)),
+                    .when(!is_macos, |d| {
+                        d.child(div().w(px(1.)).h_5().ml_2().mr_1().bg(p.border))
+                            .child(window_controls(maximized, cx))
+                    }),
             );
         // On narrow windows the drag gaps shrink to a few pixels, so the controls
         // and search field move the window too.
