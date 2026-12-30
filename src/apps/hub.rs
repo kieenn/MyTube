@@ -77,27 +77,22 @@ impl Render for HubView {
                         div()
                             .flex()
                             .items_center()
-                            .gap_2()
-                            .child(crate::ui::logo(px(16.)))
+                            .gap_2p5()
                             .child(
-                                div()
-                                    .text_sm()
-                                    .font_weight(FontWeight::BOLD)
-                                    .text_color(hsla(0., 0., 1., 0.88))
-                                    .child("NetTube"),
+                                img(SharedString::from("brand/app-icon.png"))
+                                    .size(px(24.))
+                                    .rounded(px(6.))
+                                    .flex_none(),
                             )
                             .child(
                                 div()
-                                    .px_1p5()
-                                    .py(px(1.))
-                                    .rounded_md()
-                                    .bg(hsla(0., 0., 1., 0.07))
-                                    .border_1()
-                                    .border_color(hsla(0., 0., 1., 0.09))
-                                    .text_size(px(10.))
-                                    .font_weight(FontWeight::MEDIUM)
-                                    .text_color(hsla(0., 0., 1., 0.5))
-                                    .child(format!("v{}", env!("CARGO_PKG_VERSION"))),
+                                    .flex()
+                                    .items_baseline()
+                                    .font_family(if cfg!(windows) { "Segoe UI Variable Display" } else { "SF Pro Display" })
+                                    .text_size(px(16.))
+                                    .font_weight(FontWeight::EXTRA_BOLD)
+                                    .child(div().text_color(rgb(0xffffff)).child("Net"))
+                                    .child(div().text_color(rgb(0xFF0033)).child("Tube")),
                             ),
                     )
                     .child(div().flex_1())

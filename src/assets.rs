@@ -37,6 +37,9 @@ impl AssetSource for Assets {
         if path == "brand/logo.svg" {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/logo.svg"))));
         }
+        if path == "brand/app-icon.png" {
+            return Ok(Some(Cow::Borrowed(include_bytes!("../assets/logo.png"))));
+        }
         if path == "brand/netflim-mark.svg" {
             return Ok(Some(Cow::Borrowed(NETFLIM_MARK_SVG.as_bytes())));
         }
