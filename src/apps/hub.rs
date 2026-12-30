@@ -19,24 +19,45 @@ impl Render for HubView {
         let show_traffic_lights = is_macos && !window.is_fullscreen();
         let remember = remember_startup(cx);
 
-        let bg = rgb(0x0a0a0d);
-        let card_bg = hsla(0., 0., 1., 0.045);
-        let card_hover = hsla(0., 0., 1., 0.09);
-        let border = hsla(0., 0., 1., 0.11);
+        let bg_top: Hsla = rgb(0x0c0a10).into();
+        let bg_bot: Hsla = rgb(0x08080b).into();
+        let card_top = hsla(0., 0., 1., 0.055);
+        let card_bot = hsla(0., 0., 1., 0.02);
+        let card_hover_bg = hsla(0., 0., 1., 0.08);
+        let border = hsla(0., 0., 1., 0.09);
         let text_main = rgb(0xffffff);
-        let text_muted = hsla(0., 0., 1., 0.62);
+        let text_muted = hsla(0., 0., 1., 0.58);
 
         div()
             .id("hub-root")
+            .relative()
             .size_full()
             .flex()
             .flex_col()
-            .bg(bg)
+            .overflow_hidden()
+            .bg(linear_gradient(
+                180.,
+                linear_color_stop(bg_top, 0.),
+                linear_color_stop(bg_bot, 1.),
+            ))
             .text_color(text_main)
-            // Draggable macOS/desktop top bar
+            // Subtle cinematic ambient glow at top center
+            .child(
+                div()
+                    .absolute()
+                    .top(px(-140.))
+                    .left(relative(0.5))
+                    .ml(px(-320.))
+                    .w(px(640.))
+                    .h(px(300.))
+                    .rounded_full()
+                    .bg(hsla(352. / 360., 0.9, 0.48, 0.09)),
+            )
+            // Draggable macOS/Windows top bar
             .child(
                 div()
                     .id("hub-topbar")
+                    .relative()
                     .flex()
                     .flex_none()
                     .items_center()
@@ -54,10 +75,30 @@ impl Render for HubView {
                     })
                     .child(
                         div()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(hsla(0., 0., 1., 0.48))
-                            .child("NetTube"),
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(crate::ui::logo(px(16.)))
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::BOLD)
+                                    .text_color(hsla(0., 0., 1., 0.88))
+                                    .child("NetTube"),
+                            )
+                            .child(
+                                div()
+                                    .px_1p5()
+                                    .py(px(1.))
+                                    .rounded_md()
+                                    .bg(hsla(0., 0., 1., 0.07))
+                                    .border_1()
+                                    .border_color(hsla(0., 0., 1., 0.09))
+                                    .text_size(px(10.))
+                                    .font_weight(FontWeight::MEDIUM)
+                                    .text_color(hsla(0., 0., 1., 0.5))
+                                    .child(format!("v{}", env!("CARGO_PKG_VERSION"))),
+                            ),
                     )
                     .child(div().flex_1())
                     .when(cfg!(windows), |d| {
@@ -70,6 +111,7 @@ impl Render for HubView {
             // Center App Picker Grid
             .child(
                 div()
+                    .relative()
                     .flex_1()
                     .flex()
                     .flex_col()
@@ -83,17 +125,31 @@ impl Render for HubView {
                             .flex()
                             .flex_col()
                             .items_center()
-                            .gap_2()
+                            .gap_3()
                             .child(
                                 div()
-                                    .text_xs()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .text_color(hsla(0., 0., 1., 0.45))
-                                    .child("CHÀO MỪNG TRỞ LẠI"),
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .px_3()
+                                    .py_1()
+                                    .rounded_full()
+                                    .bg(hsla(0., 0., 1., 0.05))
+                                    .border_1()
+                                    .border_color(hsla(0., 0., 1., 0.09))
+                                    .child(div().size(px(6.)).rounded_full().bg(rgb(0xFF0033)))
+                                    .child(
+                                        div()
+                                            .text_size(px(11.))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .text_color(hsla(0., 0., 1., 0.72))
+                                            .child("CHÀO MỪNG TRỞ LẠI"),
+                                    ),
                             )
                             .child(
                                 div()
-                                    .text_3xl()
+                                    .text_size(px(32.))
+                                    .line_height(px(38.))
                                     .font_weight(FontWeight::BOLD)
                                     .text_color(text_main)
                                     .child("Hôm nay bạn muốn xem gì?"),
@@ -102,7 +158,7 @@ impl Render for HubView {
                                 div()
                                     .text_sm()
                                     .text_color(text_muted)
-                                    .child("Một ứng dụng native duy nhất — giao diện tách biệt, chuyển đổi tức thì bất cứ lúc nào."),
+                                    .child("Một ứng dụng native siêu nhẹ — tách biệt không gian, chuyển đổi tức thì."),
                             ),
                     )
                     // Dynamic grid of all REGISTERED_APPS
@@ -116,63 +172,87 @@ impl Render for HubView {
                             .children(REGISTERED_APPS.iter().map(|app| {
                                 let id = app.id;
                                 let accent = rgb(app.accent_rgb);
+                                let accent_hsla: Hsla = accent.into();
                                 let is_mytube = id == AppId::MyTube;
                                 div()
                                     .id(SharedString::from(format!("hub-app-{}", id.as_str())))
-                                    .w(px(330.))
+                                    .group("hub-card")
+                                    .relative()
+                                    .w(px(340.))
                                     .p_6()
                                     .rounded_2xl()
-                                    .bg(card_bg)
+                                    .overflow_hidden()
+                                    .bg(linear_gradient(
+                                        155.,
+                                        linear_color_stop(card_top, 0.),
+                                        linear_color_stop(card_bot, 1.),
+                                    ))
                                     .border_1()
                                     .border_color(border)
+                                    .shadow_lg()
                                     .cursor_pointer()
-                                    .hover(move |s| s.bg(card_hover).border_color(accent))
+                                    .hover(move |s| {
+                                        s.bg(card_hover_bg)
+                                            .border_color(accent_hsla.opacity(0.65))
+                                    })
                                     .on_click(move |_, _, cx| {
                                         switch_app(id, cx);
                                     })
                                     .flex()
                                     .flex_col()
-                                    .gap_4()
+                                    .gap_5()
+                                    // Subtle top accent highlight bar that brightens on hover
+                                    .child(
+                                        div()
+                                            .absolute()
+                                            .top_0()
+                                            .left_0()
+                                            .right_0()
+                                            .h(px(2.))
+                                            .bg(accent_hsla.opacity(0.28))
+                                            .group_hover("hub-card", move |s| s.bg(accent_hsla)),
+                                    )
+                                    // Top row: sleek dark-glass icon tile + CTA pill
                                     .child(
                                         div()
                                             .flex()
                                             .items_center()
                                             .justify_between()
-                                            .child(if is_mytube {
-                                                div()
-                                                    .w(px(52.))
-                                                    .h(px(52.))
-                                                    .rounded_xl()
-                                                    .bg(rgb(0xffffff))
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .child(crate::ui::logo(px(30.)))
-                                            } else {
-                                                div()
-                                                    .w(px(52.))
-                                                    .h(px(52.))
-                                                    .rounded_xl()
-                                                    .bg(rgb(0x14080a))
-                                                    .border_1()
-                                                    .border_color(accent)
-                                                    .flex()
-                                                    .items_center()
-                                                    .justify_center()
-                                                    .child(crate::ui::netflim_logo(px(30.)))
-                                            })
                                             .child(
                                                 div()
-                                                    .px_3()
-                                                    .py_1()
+                                                    .w(px(54.))
+                                                    .h(px(54.))
+                                                    .rounded_xl()
+                                                    .bg(accent_hsla.opacity(0.14))
+                                                    .border_1()
+                                                    .border_color(accent_hsla.opacity(0.32))
+                                                    .flex()
+                                                    .items_center()
+                                                    .justify_center()
+                                                    .child(if is_mytube {
+                                                        crate::ui::logo(px(24.)).into_any_element()
+                                                    } else {
+                                                        crate::ui::netflim_logo(px(28.)).into_any_element()
+                                                    }),
+                                            )
+                                            .child(
+                                                div()
+                                                    .px_3p5()
+                                                    .py_1p5()
                                                     .rounded_full()
                                                     .bg(hsla(0., 0., 1., 0.08))
+                                                    .border_1()
+                                                    .border_color(hsla(0., 0., 1., 0.1))
                                                     .text_xs()
                                                     .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(text_main)
+                                                    .group_hover("hub-card", move |s| {
+                                                        s.bg(accent_hsla).border_color(accent_hsla)
+                                                    })
                                                     .child("Mở →"),
                                             ),
                                     )
+                                    // Title & description
                                     .child(
                                         div()
                                             .flex()
@@ -188,10 +268,12 @@ impl Render for HubView {
                                             .child(
                                                 div()
                                                     .text_xs()
+                                                    .line_height(px(18.))
                                                     .text_color(text_muted)
                                                     .child(app.tagline),
                                             ),
                                     )
+                                    // Feature pill tags
                                     .child(
                                         div()
                                             .flex()
@@ -199,14 +281,14 @@ impl Render for HubView {
                                             .gap_1p5()
                                             .children(app.tags.iter().map(|tag| {
                                                 div()
-                                                    .px_2()
+                                                    .px_2p5()
                                                     .py_0p5()
-                                                    .rounded_md()
-                                                    .bg(hsla(0., 0., 1., 0.06))
+                                                    .rounded_full()
+                                                    .bg(hsla(0., 0., 1., 0.05))
                                                     .border_1()
                                                     .border_color(hsla(0., 0., 1., 0.08))
-                                                    .text_xs()
-                                                    .text_color(hsla(0., 0., 1., 0.75))
+                                                    .text_size(px(11.))
+                                                    .text_color(hsla(0., 0., 1., 0.72))
                                                     .child(*tag)
                                             })),
                                     )
@@ -218,12 +300,15 @@ impl Render for HubView {
                             .id("hub-remember")
                             .flex()
                             .items_center()
-                            .gap_2()
-                            .px_3()
-                            .py_1p5()
-                            .rounded_lg()
+                            .gap_2p5()
+                            .px_4()
+                            .py_2()
+                            .rounded_full()
+                            .bg(hsla(0., 0., 1., 0.035))
+                            .border_1()
+                            .border_color(hsla(0., 0., 1., 0.07))
                             .cursor_pointer()
-                            .hover(|s| s.bg(hsla(0., 0., 1., 0.06)))
+                            .hover(|s| s.bg(hsla(0., 0., 1., 0.07)))
                             .on_click(move |_, _, cx| {
                                 set_remember_startup(!remember, cx);
                             })
@@ -231,21 +316,22 @@ impl Render for HubView {
                                 div()
                                     .w(px(16.))
                                     .h(px(16.))
-                                    .rounded_sm()
+                                    .rounded(px(4.))
                                     .border_1()
-                                    .border_color(if remember { Hsla::from(rgb(0xE50914)) } else { hsla(0., 0., 1., 0.35) })
-                                    .bg(if remember { Hsla::from(rgb(0xE50914)) } else { hsla(0., 0., 0., 0.) })
+                                    .border_color(if remember { Hsla::from(rgb(0xFF0033)) } else { hsla(0., 0., 1., 0.32) })
+                                    .bg(if remember { Hsla::from(rgb(0xFF0033)) } else { hsla(0., 0., 0., 0.) })
                                     .flex()
                                     .items_center()
                                     .justify_center()
                                     .text_xs()
+                                    .font_weight(FontWeight::BOLD)
                                     .text_color(rgb(0xffffff))
                                     .when(remember, |d| d.child("✓")),
                             )
                             .child(
                                 div()
                                     .text_xs()
-                                    .text_color(text_muted)
+                                    .text_color(hsla(0., 0., 1., 0.68))
                                     .child("Ghi nhớ lựa chọn lần mở sau (vẫn có nút chuyển nhanh ⊞ ở thanh trên)"),
                             ),
                     ),

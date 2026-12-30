@@ -58,8 +58,8 @@ pub const REGISTERED_APPS: &[MiniAppMeta] = &[
         id: AppId::Netflim,
         name: "NETFLIM",
         short_mark: "N",
-        tagline: "Rạp phim phong cách Netflix dùng Nguồn C API, lọc quảng cáo HLS & phát 4K bằng libmpv.",
-        tags: &["Phim bộ / lẻ", "Hoạt hình", "0 quảng cáo"],
+        tagline: "Rạp phim phong cách Netflix — Phim bộ, Phim lẻ, Hoạt hình, Watch Party & đồng bộ tài khoản.",
+        tags: &["Phim bộ / lẻ", "Hoạt hình", "Watch Party"],
         accent_rgb: 0xE50914,
     },
 ];
