@@ -40,8 +40,12 @@
 Download the latest release from the [Releases page](https://github.com/kieenn/MyTube/releases):
 
 ### macOS (Apple Silicon)
-- **DMG (`MyTube-1.0.0-macos-arm64.dmg`):** Open the DMG and drag **MyTube.app** into **Applications** (`libmpv` is bundled inside the app).
-  - *Note (unsigned ad-hoc build):* On first launch, if macOS warns that the app is from an unidentified developer, run `xattr -cr /Applications/MyTube.app` in Terminal or right-click → **Open**.
+- **Installer (`MyTube-1.0.0-macos-arm64.pkg` — Recommended):** Double-click to install MyTube directly to **Applications** (`libmpv` is bundled and ready to play — no Terminal or Homebrew needed).
+- **1-Line Terminal Install (no Gatekeeper prompt):**
+  ```bash
+  curl -fsSL https://raw.githubusercontent.com/kieenn/MyTube/main/packaging/macos/install.sh | bash
+  ```
+- **DMG (`MyTube-1.0.0-macos-arm64.dmg`):** Open the DMG and drag **MyTube.app** into **Applications**. If downloaded via browser, run `xattr -cr /Applications/MyTube.app` once.
 
 ### Windows (x64)
 - **Installer (`MyTube-1.0.0-setup.exe`):** Double-click to install MyTube with Start Menu & Desktop shortcuts (no admin rights required).

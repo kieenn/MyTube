@@ -261,5 +261,36 @@ hdiutil create \
   -ov -format UDZO \
   "$DMG_PATH"
 
+# Create macOS Installer (.pkg) with postinstall script that clears quarantine
+PKG_NAME="MyTube-${VERSION}-macos-${ARCH_LABEL}.pkg"
+PKG_PATH="$DIST_DIR/$PKG_NAME"
+PKG_ROOT="$STAGE_DIR/pkg-root"
+PKG_SCRIPTS="$STAGE_DIR/pkg-scripts"
+COMPONENT_PKG="$STAGE_DIR/MyTube-component.pkg"
+
+rm -rf "$PKG_ROOT" "$PKG_SCRIPTS" "$COMPONENT_PKG" "$PKG_PATH"
+mkdir -p "$PKG_ROOT/Applications" "$PKG_SCRIPTS"
+cp -R "$APP_DIR" "$PKG_ROOT/Applications/"
+
+cat > "$PKG_SCRIPTS/postinstall" <<'POSTINSTALL'
+#!/bin/sh
+xattr -cr "/Applications/MyTube.app" 2>/dev/null || true
+exit 0
+POSTINSTALL
+chmod +x "$PKG_SCRIPTS/postinstall"
+
+pkgbuild \
+  --root "$PKG_ROOT" \
+  --identifier "com.kieenn.mytube" \
+  --version "$VERSION" \
+  --scripts "$PKG_SCRIPTS" \
+  --install-location "/" \
+  "$COMPONENT_PKG"
+
+productbuild \
+  --package "$COMPONENT_PKG" \
+  "$PKG_PATH"
+
 echo "Built: $DMG_PATH"
-ls -lh "$DMG_PATH"
+echo "Built: $PKG_PATH"
+ls -lh "$DMG_PATH" "$PKG_PATH"
