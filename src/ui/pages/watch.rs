@@ -2078,8 +2078,7 @@ impl WatchPage {
             .ready()
             .and_then(|w| w.playlist.as_ref().map(|l| l.title.clone()))
             // the next song's page is still loading: the list it plays from is known
-            .or_else(|| m.playlist_title.clone().filter(|(id, _)| self.playlist_id.as_ref() == Some(id)).map(|(_, t)| t))
-            .unwrap_or_else(|| translate("Up next").to_string());
+            .or_else(|| m.playlist_title.clone().filter(|(id, _)| self.playlist_id.as_ref() == Some(id)).map(|(_, t)| t));
         let mut list = div().id("music-queue").flex().flex_col().flex_1().min_h_0().overflow_y_scroll();
         if queue.len() > 1 {
             for (i, v) in queue.iter().enumerate() {
@@ -2125,7 +2124,7 @@ impl WatchPage {
             }
         } else if let Some(w) = self.info.ready().cloned() {
             // nothing queued: YouTube's suggestions, as autoplay would take them
-            list = list.child(self.render_related(&w, cx));
+            list = list.child(self.render_related_inner(&w, false, cx));
         } else {
             list = list.child(spinner(cx));
         }
@@ -2144,14 +2143,16 @@ impl WatchPage {
                     .border_color(p.border)
                     .child(div().pb_2().border_b_2().border_color(p.text).text_sm().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(translate("Up next").to_uppercase())),
             )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .pb_3()
-                    .child(div().text_xs().text_color(p.text2).child(translate("Playing from").to_string()))
-                    .child(div().text_base().font_weight(FontWeight::SEMIBOLD).text_color(p.text).truncate().child(source)),
-            )
+            .when_some(source, |d, src| {
+                d.child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .pb_3()
+                        .child(div().text_xs().text_color(p.text2).child(translate("Playing from").to_string()))
+                        .child(div().text_base().font_weight(FontWeight::SEMIBOLD).text_color(p.text).truncate().child(src)),
+                )
+            })
             .child(list);
         div()
             .size_full()
@@ -2167,6 +2168,10 @@ impl WatchPage {
     }
 
     fn render_related(&mut self, w: &WatchInfo, cx: &mut Context<Self>) -> AnyElement {
+        self.render_related_inner(w, true, cx)
+    }
+
+    fn render_related_inner(&mut self, w: &WatchInfo, show_heading: bool, cx: &mut Context<Self>) -> AnyElement {
         let p = pal(cx);
         let s = store::settings_snapshot();
         if s.hide_related {
@@ -2179,9 +2184,12 @@ impl WatchPage {
             div()
                 .flex()
                 .items_center()
-                .justify_between()
+                .when(show_heading, |d| d.justify_between())
+                .when(!show_heading, |d| d.justify_end())
                 .pb_1()
-                .child(div().text_base().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(translate("Up next")))
+                .when(show_heading, |d| {
+                    d.child(div().text_base().font_weight(FontWeight::SEMIBOLD).text_color(p.text).child(translate("Up next")))
+                })
                 .child(
                     div()
                         .id("autoplay")

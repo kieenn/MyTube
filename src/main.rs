@@ -22,6 +22,7 @@ mod perf;
 mod player;
 mod recommend;
 mod store;
+#[cfg(not(target_os = "macos"))]
 mod taskbar_progress;
 #[cfg(windows)]
 mod tray;
@@ -181,6 +182,7 @@ fn main() {
                 media_controls::init(window, cx);
                 #[cfg(target_os = "linux")]
                 mpris::init(cx);
+                #[cfg(not(target_os = "macos"))]
                 taskbar_progress::init(window, cx);
                 tv_cast::auto_start_if_enabled(window.window_handle(), cx);
                 let app = cx.new(|cx| ui::app::AppView::new(window, cx));
