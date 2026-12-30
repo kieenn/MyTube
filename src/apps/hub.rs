@@ -92,8 +92,8 @@ impl Render for HubView {
                                     .text_size(px(20.))
                                     .line_height(px(22.))
                                     .font_weight(FontWeight::BOLD)
-                                    .child(div().text_color(rgb(0xFF2947)).child("Net"))
-                                    .child(div().text_color(rgb(0xF5F5F7)).child("Tube")),
+                                    .child(div().text_color(rgb(0xF5F5F7)).child("Net"))
+                                    .child(div().text_color(rgb(0xFF2947)).child("Tube")),
                             ),
                     )
                     .child(div().flex_1())
