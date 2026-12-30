@@ -2120,26 +2120,11 @@ impl Render for NetflimView {
                                             .build(window, cx)
                                         })
                                         .on_click(|ev, window, cx| {
-                                            let pos = ev.position();
-                                            let x = f32::from(pos.x) as f64;
-                                            let y = (f32::from(pos.y) as f64).max(BAR_H - 4.0);
-                                            if let Some(rx) =
-                                                crate::apps::netflim::webview_macos::popup_app_switcher_async(
-                                                    window, x, y,
-                                                )
-                                            {
-                                                cx.spawn(async move |cx| {
-                                                    if let Ok(Some(target)) = rx.await {
-                                                        if target != AppId::Netflim {
-                                                            crate::apps::netflim::webview_macos::hide();
-                                                            let _ = cx.update(|cx| {
-                                                                switch_app(target, cx);
-                                                            });
-                                                        }
-                                                    }
-                                                })
-                                                .detach();
-                                            }
+                                            crate::apps::switcher::toggle_popup(
+                                                ev.position(),
+                                                window,
+                                                cx,
+                                            );
                                         }),
                                 )
                                 .child(div().w(px(1.)).h_5().mx_1().bg(hsla(0., 0., 1., 0.14)))

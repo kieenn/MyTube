@@ -219,43 +219,91 @@ fn launch_browser_oauth(original_url: &str) {
     let _ = open::that(&browser_url);
 }
 
-const SUCCESS_HTML: &str = r#"<!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><title>NetTube — Đăng nhập thành công</title>
+const SUCCESS_HTML: &str = r##"<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NetTube × NETFLIM — Đăng nhập thành công</title>
 <style>
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d0d10;color:#fff;font-family:-apple-system,BlinkMacSystemFont,sans-serif}
-.card{text-align:center;padding:36px 44px;border-radius:18px;background:#16161b;border:1px solid rgba(255,255,255,.1);box-shadow:0 24px 60px rgba(0,0,0,.6)}
-.badge{display:inline-flex;align-items:center;justify-content:center;width:52px;height:52px;border-radius:14px;background:#E50914;font-weight:900;font-size:24px;margin-bottom:14px}
-h1{font-size:20px;margin:0 0 8px}p{font-size:13px;color:rgba(255,255,255,.65);margin:0}
-</style></head><body><div class="card"><div class="badge">✓</div>
-<h1>Đăng nhập NETFLIM thành công!</h1>
-<p>Đang quay lại ứng dụng NetTube... Bạn có thể đóng tab này.</p>
-</div><script>setTimeout(function(){window.close();},1200);</script></body></html>"#;
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#09090c;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",Inter,sans-serif;overflow:hidden}
+.glow{position:fixed;inset:0;pointer-events:none;background:radial-gradient(640px 360px at 50% 42%,rgba(229,9,20,.22),transparent 70%)}
+.card{position:relative;width:min(440px,92vw);padding:40px 36px 34px;border-radius:24px;background:linear-gradient(180deg,rgba(26,26,32,.92),rgba(16,16,20,.96));border:1px solid rgba(255,255,255,.1);box-shadow:0 32px 90px rgba(0,0,0,.72),inset 0 1px 0 rgba(255,255,255,.08);text-align:center;animation:pop .35s cubic-bezier(.16,1,.3,1)}
+@keyframes pop{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+.brand{display:inline-flex;align-items:center;gap:12px;margin-bottom:22px}
+.mark{width:54px;height:54px;border-radius:16px;background:linear-gradient(145deg,#19090b,#0d0607);border:1px solid rgba(229,9,20,.38);box-shadow:0 10px 28px rgba(229,9,20,.28);display:flex;align-items:center;justify-content:center;position:relative}
+.check{position:absolute;right:-6px;bottom:-6px;width:22px;height:22px;border-radius:999px;background:#22c55e;border:2.5px solid #131318;display:flex;align-items:center;justify-content:center;color:#052e16;font-size:12px;font-weight:900}
+.word{font-size:24px;font-weight:900;letter-spacing:.08em;color:#E50914}
+h1{font-size:20px;font-weight:700;margin:0 0 8px;letter-spacing:-.01em}
+p{font-size:13.5px;line-height:1.55;color:rgba(255,255,255,.64);margin:0}
+.pill{display:inline-flex;align-items:center;gap:7px;margin-top:22px;padding:7px 14px;border-radius:999px;background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.28);color:#86efac;font-size:12px;font-weight:600}
+.dot{width:7px;height:7px;border-radius:999px;background:#22c55e;box-shadow:0 0 8px #22c55e}
+</style></head><body><div class="glow"></div><div class="card">
+<div class="brand">
+  <div class="mark">
+    <svg width="21" height="30" viewBox="0 0 28 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="0" y="0" width="8.5" height="40" fill="#B20710"/>
+      <rect x="19.5" y="0" width="8.5" height="40" fill="#B20710"/>
+      <polygon points="0,40 8.5,40 28,0 19.5,0" fill="#E50914"/>
+    </svg>
+    <span class="check">✓</span>
+  </div>
+  <span class="word">NETFLIM</span>
+</div>
+<h1>Đăng nhập thành công!</h1>
+<p>Phiên đăng nhập đã được chuyển về ứng dụng <strong>NetTube</strong>.<br>Bạn có thể đóng tab trình duyệt này.</p>
+<div class="pill"><span class="dot"></span>Đã đồng bộ với NetTube</div>
+</div><script>setTimeout(function(){window.close();},1400);</script></body></html>"##;
 
-const HASH_BRIDGE_HTML: &str = r#"<!doctype html>
-<html lang="vi"><head><meta charset="utf-8"><title>NetTube — Đang hoàn tất đăng nhập...</title>
+const HASH_BRIDGE_HTML: &str = r##"<!doctype html>
+<html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NetTube × NETFLIM — Đăng nhập</title>
 <style>
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0d0d10;color:#fff;font-family:-apple-system,BlinkMacSystemFont,sans-serif}
-.card{text-align:center;padding:36px 44px;border-radius:18px;background:#16161b;border:1px solid rgba(255,255,255,.1)}
-.badge{display:inline-flex;align-items:center;justify-content:center;width:52px;height:52px;border-radius:14px;background:#E50914;font-weight:900;font-size:24px;margin-bottom:14px}
-h1{font-size:20px;margin:0 0 8px}p{font-size:13px;color:rgba(255,255,255,.65);margin:0}
-</style></head><body><div class="card"><div class="badge">✓</div>
-<h1 id="t">Đang chuyển phiên đăng nhập về NetTube...</h1>
-<p id="s">Vui lòng đợi trong giây lát.</p></div>
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#09090c;color:#fff;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",Inter,sans-serif;overflow:hidden}
+.glow{position:fixed;inset:0;pointer-events:none;background:radial-gradient(640px 360px at 50% 42%,rgba(229,9,20,.22),transparent 70%)}
+.card{position:relative;width:min(440px,92vw);padding:40px 36px 34px;border-radius:24px;background:linear-gradient(180deg,rgba(26,26,32,.92),rgba(16,16,20,.96));border:1px solid rgba(255,255,255,.1);box-shadow:0 32px 90px rgba(0,0,0,.72),inset 0 1px 0 rgba(255,255,255,.08);text-align:center;animation:pop .35s cubic-bezier(.16,1,.3,1)}
+@keyframes pop{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:none}}
+.brand{display:inline-flex;align-items:center;gap:12px;margin-bottom:22px}
+.mark{width:54px;height:54px;border-radius:16px;background:linear-gradient(145deg,#19090b,#0d0607);border:1px solid rgba(229,9,20,.38);box-shadow:0 10px 28px rgba(229,9,20,.28);display:flex;align-items:center;justify-content:center;position:relative}
+.check{position:absolute;right:-6px;bottom:-6px;width:22px;height:22px;border-radius:999px;background:#22c55e;border:2.5px solid #131318;display:flex;align-items:center;justify-content:center;color:#052e16;font-size:12px;font-weight:900}
+.word{font-size:24px;font-weight:900;letter-spacing:.08em;color:#E50914}
+h1{font-size:20px;font-weight:700;margin:0 0 8px;letter-spacing:-.01em}
+p{font-size:13.5px;line-height:1.55;color:rgba(255,255,255,.64);margin:0}
+.pill{display:inline-flex;align-items:center;gap:7px;margin-top:22px;padding:7px 14px;border-radius:999px;background:rgba(34,197,94,.12);border:1px solid rgba(34,197,94,.28);color:#86efac;font-size:12px;font-weight:600}
+.dot{width:7px;height:7px;border-radius:999px;background:#22c55e;box-shadow:0 0 8px #22c55e}
+</style></head><body><div class="glow"></div><div class="card">
+<div class="brand">
+  <div class="mark">
+    <svg width="21" height="30" viewBox="0 0 28 40" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <rect x="0" y="0" width="8.5" height="40" fill="#B20710"/>
+      <rect x="19.5" y="0" width="8.5" height="40" fill="#B20710"/>
+      <polygon points="0,40 8.5,40 28,0 19.5,0" fill="#E50914"/>
+    </svg>
+    <span class="check">✓</span>
+  </div>
+  <span class="word">NETFLIM</span>
+</div>
+<h1 id="t">Đang đồng bộ về NetTube...</h1>
+<p id="s">Vui lòng đợi trong giây lát.</p>
+<div class="pill" id="p" style="opacity:.7"><span class="dot"></span>Đang kết nối NetTube</div>
+</div>
 <script>
 (function(){
   var h = window.location.hash || '';
   if (h) {
     fetch('/auth/finish?hash=' + encodeURIComponent(h)).then(function(){
-      document.getElementById('t').textContent = 'Đăng nhập NETFLIM thành công!';
-      document.getElementById('s').textContent = 'Đã quay lại ứng dụng NetTube. Bạn có thể đóng tab này.';
-      setTimeout(function(){ window.close(); }, 1000);
+      document.getElementById('t').textContent = 'Đăng nhập thành công!';
+      document.getElementById('s').innerHTML = 'Phiên đăng nhập đã được chuyển về ứng dụng <strong>NetTube</strong>.<br>Bạn có thể đóng tab trình duyệt này.';
+      var p = document.getElementById('p');
+      p.style.opacity = '1';
+      p.innerHTML = '<span class="dot"></span>Đã đồng bộ với NetTube';
+      setTimeout(function(){ window.close(); }, 1200);
     });
   } else {
-    document.getElementById('t').textContent = 'Hoàn tất!';
+    document.getElementById('t').textContent = 'Đăng nhập thành công!';
     document.getElementById('s').textContent = 'Bạn có thể quay lại NetTube và đóng tab này.';
   }
 })();
-</script></body></html>"#;
+</script></body></html>"##;
 
 /// Returns `true` when the OAuth callback has been received and dispatched to NetTube.
 fn handle_oauth_http(mut stream: TcpStream) -> bool {

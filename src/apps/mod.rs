@@ -2,6 +2,7 @@
 
 pub mod hub;
 pub mod netflim;
+pub mod switcher;
 
 use crate::store;
 use gpui_kit::{App, Global};

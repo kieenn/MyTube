@@ -1,0 +1,179 @@
+//! Unified GPUI App Switcher popup window (`WindowKind::PopUp`) so the `⊞`
+//! dropdown looks 100% identical in both MyTube and NETFLIM (floating cleanly
+//! above macOS `WKWebView` without falling back to a mismatched `NSMenu`).
+
+use crate::apps::{AppId, REGISTERED_APPS, active_app, switch_app};
+use crate::player::controller::player;
+use crate::ui::{icon, pal};
+use gpui_kit::prelude::FluentBuilder;
+use gpui_kit::*;
+
+#[derive(Default)]
+struct SwitcherPopupHandle(Option<AnyWindowHandle>);
+impl Global for SwitcherPopupHandle {}
+
+pub fn close_popup(cx: &mut App) {
+    if let Some(h) = cx
+        .try_global::<SwitcherPopupHandle>()
+        .and_then(|g| g.0)
+    {
+        cx.set_global(SwitcherPopupHandle(None));
+        let _ = h.update(cx, |_, window, _| window.remove_window());
+    }
+}
+
+/// Opens (or toggles closed) the unified GPUI App Switcher popup directly below
+/// the `⊞` button at `anchor_in_window` coordinates.
+pub fn toggle_popup(anchor_in_window: Point<Pixels>, parent: &Window, cx: &mut App) {
+    if cx
+        .try_global::<SwitcherPopupHandle>()
+        .and_then(|g| g.0)
+        .is_some()
+    {
+        close_popup(cx);
+        return;
+    }
+
+    let parent_bounds = parent.window_bounds().get_bounds();
+    let display_id = parent.display(cx).map(|d| d.id());
+    let menu_w = px(244.);
+    let menu_h = px(136.);
+    let origin = point(
+        parent_bounds.origin.x + anchor_in_window.x - px(4.),
+        parent_bounds.origin.y + anchor_in_window.y + px(8.),
+    );
+    let bounds = Bounds::new(origin, size(menu_w, menu_h));
+
+    let opts = WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(bounds)),
+        display_id,
+        titlebar: None,
+        kind: WindowKind::PopUp,
+        window_background: WindowBackgroundAppearance::Transparent,
+        is_resizable: false,
+        is_minimizable: false,
+        focus: true,
+        ..Default::default()
+    };
+
+    if let Ok((handle, _)) = gpui_kit::open_window(opts, cx, |window, cx| {
+        cx.new(|cx| {
+            let sub = cx.observe_window_activation(window, |_, window, cx| {
+                if !window.is_window_active() {
+                    cx.set_global(SwitcherPopupHandle(None));
+                    window.remove_window();
+                }
+            });
+            SwitcherPopupView { _sub: sub }
+        })
+    }) {
+        cx.set_global(SwitcherPopupHandle(Some(handle)));
+    }
+}
+
+struct SwitcherPopupView {
+    _sub: Subscription,
+}
+
+impl Render for SwitcherPopupView {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = pal(cx);
+        let cur = active_app(cx);
+
+        let select = |target: AppId| {
+            move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+                cx.set_global(SwitcherPopupHandle(None));
+                window.remove_window();
+                #[cfg(target_os = "macos")]
+                if target != AppId::Netflim {
+                    crate::apps::netflim::webview_macos::hide();
+                }
+                if target != AppId::MyTube {
+                    player(cx).update(cx, |pl, cx| pl.stop(cx));
+                }
+                switch_app(target, cx);
+            }
+        };
+
+        div()
+            .id("unified-app-switcher-popup")
+            .size_full()
+            .p_1()
+            .child(
+                div()
+                    .size_full()
+                    .py_2()
+                    .rounded_xl()
+                    .bg(p.surface2)
+                    .border_1()
+                    .border_color(p.border)
+                    .shadow_xl()
+                    .flex()
+                    .flex_col()
+                    .children(REGISTERED_APPS.iter().map(|app| {
+                        let id = app.id;
+                        let is_cur = id == cur;
+                        div()
+                            .id(SharedString::from(format!("uas-{}", id.as_str())))
+                            .flex()
+                            .items_center()
+                            .gap_3p5()
+                            .px_4()
+                            .h_9()
+                            .cursor_pointer()
+                            .text_sm()
+                            .text_color(p.text)
+                            .hover(move |s| s.bg(p.hover))
+                            .child(match id {
+                                AppId::MyTube => div()
+                                    .w_6()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(crate::ui::logo(px(15.)))
+                                    .into_any_element(),
+                                AppId::Netflim => div()
+                                    .w_6()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(crate::ui::netflim_logo(px(18.)))
+                                    .into_any_element(),
+                                AppId::Hub => icon("layout-grid")
+                                    .size_5()
+                                    .text_color(p.text)
+                                    .into_any_element(),
+                            })
+                            .child(div().flex_1().child(app.name))
+                            .when(is_cur, |d| {
+                                d.child(icon("check").size_4().text_color(p.text2))
+                            })
+                            .on_click(select(id))
+                    }))
+                    .child(div().mx_2().my_1().h(px(1.)).bg(p.border))
+                    .child(
+                        div()
+                            .id("uas-hub")
+                            .flex()
+                            .items_center()
+                            .gap_3p5()
+                            .px_4()
+                            .h_9()
+                            .cursor_pointer()
+                            .text_sm()
+                            .text_color(p.text)
+                            .hover(move |s| s.bg(p.hover))
+                            .child(
+                                div()
+                                    .w_6()
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(icon("layout-grid").size_5().text_color(p.text)),
+                            )
+                            .child(div().flex_1().child("Màn hình chọn App (Hub)"))
+                            .on_click(select(AppId::Hub)),
+                    ),
+            )
+    }
+}

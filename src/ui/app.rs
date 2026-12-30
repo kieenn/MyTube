@@ -3819,36 +3819,7 @@ impl AppView {
                         icon_button("app-switcher", "layout-grid", cx)
                             .tooltip(|window, cx| component::tooltip::Tooltip::new("Chuyển ứng dụng (MyTube / NETFLIM)").build(window, cx))
                             .on_click(|ev, window, cx| {
-                                let mut items: Vec<MenuItem> = crate::apps::REGISTERED_APPS
-                                    .iter()
-                                    .map(|app| {
-                                        let id = app.id;
-                                        let is_cur = id == crate::apps::AppId::MyTube;
-                                        MenuItem::new(
-                                            match id {
-                                                crate::apps::AppId::MyTube => "app-mytube",
-                                                crate::apps::AppId::Netflim => "app-netflim",
-                                                crate::apps::AppId::Hub => "layout-grid",
-                                            },
-                                            app.name,
-                                            move |_, cx| {
-                                                if id != crate::apps::AppId::MyTube {
-                                                    player(cx).update(cx, |p, cx| p.stop(cx));
-                                                }
-                                                crate::apps::switch_app(id, cx);
-                                            },
-                                        )
-                                        .checked(is_cur)
-                                    })
-                                    .collect();
-                                items.push(
-                                    MenuItem::new("layout-grid", "Màn hình chọn App (Hub)", |_, cx| {
-                                        player(cx).update(cx, |p, cx| p.stop(cx));
-                                        crate::apps::switch_app(crate::apps::AppId::Hub, cx);
-                                    })
-                                    .divider(true),
-                                );
-                                open_menu(ev.position(), items, window, cx);
+                                crate::apps::switcher::toggle_popup(ev.position(), window, cx);
                             }),
                     )
                     .child(
@@ -5753,16 +5724,11 @@ pub(crate) fn menu_element(window: &Window, cx: &App) -> Option<AnyElement> {
                                 .child(crate::ui::logo(px(15.)))
                                 .into_any_element(),
                             "app-netflim" => div()
-                                .size_5()
-                                .rounded_md()
-                                .bg(rgb(0xE50914))
+                                .w_5()
                                 .flex()
                                 .items_center()
                                 .justify_center()
-                                .text_xs()
-                                .font_weight(FontWeight::BLACK)
-                                .text_color(rgb(0xffffff))
-                                .child("N")
+                                .child(crate::ui::netflim_logo(px(17.)))
                                 .into_any_element(),
                             other => icon(other).size_5().text_color(p.text).into_any_element(),
                         })

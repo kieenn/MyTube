@@ -490,6 +490,24 @@ pub fn logo(height: Pixels) -> Div {
         .child(icon("play-fill").size(tri).text_color(white()))
 }
 
+/// Exact NETFLIM mirrored-N ("И") BrandMark from `kieenn/web-film/BrandMark.tsx`.
+pub fn netflim_logo(height: Pixels) -> Div {
+    let w = height * 0.70;
+    div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .w(w)
+        .h(height)
+        .child(
+            img("brand/netflim-mark.svg")
+                .w(w)
+                .h(height)
+                .object_fit(ObjectFit::Contain),
+        )
+}
+
 /// MyTube wordmark optically aligned with `logo(px(21.))`.
 pub fn brand_wordmark(cx: &App) -> Div {
     let p = pal(cx);

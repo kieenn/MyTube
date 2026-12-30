@@ -28,12 +28,17 @@ const EXTRA: &[(&str, &str)] = &[
     ("icons/trash-2.svg", r#"<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/>"#),
 ];
 
+const NETFLIM_MARK_SVG: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 28 40" fill="none"><rect x="0" y="0" width="8.5" height="40" fill="#B20710"/><rect x="19.5" y="0" width="8.5" height="40" fill="#B20710"/><polygon points="0,40 8.5,40 28,0 19.5,0" fill="#E50914"/></svg>"##;
+
 pub struct Assets;
 
 impl AssetSource for Assets {
     fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
         if path == "brand/logo.svg" {
             return Ok(Some(Cow::Borrowed(include_bytes!("../assets/logo.svg"))));
+        }
+        if path == "brand/netflim-mark.svg" {
+            return Ok(Some(Cow::Borrowed(NETFLIM_MARK_SVG.as_bytes())));
         }
         if let Some(hex) = path.strip_prefix("brand/logo-").and_then(|p| p.strip_suffix(".svg")) {
             if let Ok(accent) = u32::from_str_radix(hex, 16) {
