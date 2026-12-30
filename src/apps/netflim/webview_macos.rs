@@ -282,10 +282,17 @@ fn handle_oauth_http(mut stream: TcpStream) -> bool {
             "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nOK"
         );
         if !hash.is_empty() {
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_millis())
+                .unwrap_or(1);
+            // Adding a cache-busting query param forces WKWebView to perform a full
+            // page reload (instead of a same-document hash scroll) so Supabase JS
+            // runs `detectSessionInUrl: true` on boot and immediately signs the user in.
             let final_url = if hash.starts_with('#') {
-                format!("{NETFLIM_URL}/{hash}")
+                format!("{NETFLIM_URL}/?nettube_auth={ts}{hash}")
             } else {
-                format!("{NETFLIM_URL}/#{hash}")
+                format!("{NETFLIM_URL}/?nettube_auth={ts}#{hash}")
             };
             dispatch_oauth_redirect(final_url);
             return true;
