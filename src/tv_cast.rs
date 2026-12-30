@@ -81,6 +81,8 @@ struct CastQueue {
     video_ids: Vec<String>,
     current_index: usize,
     active_video_id: Option<String>,
+    cpn: String,
+    switching_from: Option<String>,
     switching_until: Option<Instant>,
 }
 
@@ -90,6 +92,7 @@ struct SharedState {
     status: Mutex<TvCastStatus>,
     playback: Mutex<PlaybackSnapshot>,
     cast_queue: Mutex<CastQueue>,
+    post_lock: Mutex<()>,
     lounge_token: Mutex<Option<String>>,
     screen_id: String,
     screen_secret: String,
@@ -200,6 +203,7 @@ pub(crate) fn start(window: AnyWindowHandle, cx: &mut App) {
         }),
         playback: Mutex::new(PlaybackSnapshot::default()),
         cast_queue: Mutex::new(CastQueue::default()),
+        post_lock: Mutex::new(()),
         lounge_token: Mutex::new(None),
         screen_id,
         screen_secret,
@@ -572,6 +576,15 @@ fn bind_lounge_session(
     Ok((sid, gsessionid, last_aid))
 }
 
+fn random_cpn() -> String {
+    const ALPHABET: &[u8] = b"abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_";
+    let bytes: [u8; 16] = rand::random();
+    bytes
+        .iter()
+        .map(|b| ALPHABET[(*b as usize) % ALPHABET.len()] as char)
+        .collect()
+}
+
 fn send_lounge_event(
     agent: &ureq::Agent,
     state: &SharedState,
@@ -582,6 +595,8 @@ fn send_lounge_event(
     event_name: &str,
     params: &[(&str, String)],
 ) {
+    // Serialize BrowserChannel POSTs so ofs & RID arrive strictly in order.
+    let _guard = state.post_lock.lock();
     let rid = state.rid.fetch_add(1, Ordering::Relaxed);
     let ofs = state.ofs.fetch_add(1, Ordering::Relaxed);
     let qs = form_encode(&[
@@ -650,12 +665,23 @@ fn report_now_playing(
         (snap.time, snap.duration)
     };
 
+    let cpn = if q.cpn.is_empty() {
+        let mut ql = state.cast_queue.lock();
+        if ql.cpn.is_empty() {
+            ql.cpn = random_cpn();
+        }
+        ql.cpn.clone()
+    } else {
+        q.cpn.clone()
+    };
+
     if let Some(vid) = &effective_vid {
         let mut np_params: Vec<(&str, String)> = vec![
             ("videoId", vid.clone()),
             ("currentTime", format!("{time_val:.1}")),
             ("duration", format!("{dur_val:.1}")),
             ("state", state_code.into()),
+            ("cpn", cpn.clone()),
         ];
         if let Some(lid) = &q.list_id {
             np_params.push(("listId", lid.clone()));
@@ -684,6 +710,7 @@ fn report_now_playing(
             ("currentTime", format!("{time_val:.1}")),
             ("duration", format!("{dur_val:.1}")),
             ("state", state_code.into()),
+            ("cpn", cpn),
         ],
     );
     send_lounge_event(
@@ -769,8 +796,10 @@ fn handle_lounge_event(
                             q.video_ids = video_ids;
                             q.current_index = idx;
                         }
+                        q.switching_from = q.active_video_id.clone();
                         q.active_video_id = Some(video_id.clone());
-                        q.switching_until = Some(Instant::now() + Duration::from_secs(5));
+                        q.cpn = random_cpn();
+                        q.switching_until = Some(Instant::now() + Duration::from_secs(6));
                     }
                     let _ = tx.try_send(LoungeCommand::SetPlaylist {
                         video_id,
@@ -843,14 +872,15 @@ fn handle_lounge_event(
         "next" => {
             let next_from_cast = {
                 let mut q = state.cast_queue.lock();
+                q.switching_from = q.active_video_id.clone();
+                q.switching_until = Some(Instant::now() + Duration::from_secs(6));
                 if q.current_index + 1 < q.video_ids.len() {
                     q.current_index += 1;
                     let vid = q.video_ids[q.current_index].clone();
                     q.active_video_id = Some(vid.clone());
-                    q.switching_until = Some(Instant::now() + Duration::from_secs(5));
+                    q.cpn = random_cpn();
                     Some((vid, q.list_id.clone()))
                 } else {
-                    q.switching_until = Some(Instant::now() + Duration::from_secs(5));
                     None
                 }
             };
@@ -860,22 +890,23 @@ fn handle_lounge_event(
                     list_id,
                     start_time: None,
                 });
+                report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
             } else {
                 let _ = tx.try_send(LoungeCommand::Next);
             }
-            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
         }
         "previous" => {
             let prev_from_cast = {
                 let mut q = state.cast_queue.lock();
+                q.switching_from = q.active_video_id.clone();
+                q.switching_until = Some(Instant::now() + Duration::from_secs(6));
                 if q.current_index > 0 && q.current_index - 1 < q.video_ids.len() {
                     q.current_index -= 1;
                     let vid = q.video_ids[q.current_index].clone();
                     q.active_video_id = Some(vid.clone());
-                    q.switching_until = Some(Instant::now() + Duration::from_secs(5));
+                    q.cpn = random_cpn();
                     Some((vid, q.list_id.clone()))
                 } else {
-                    q.switching_until = Some(Instant::now() + Duration::from_secs(5));
                     None
                 }
             };
@@ -885,10 +916,10 @@ fn handle_lounge_event(
                     list_id,
                     start_time: None,
                 });
+                report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
             } else {
                 let _ = tx.try_send(LoungeCommand::Previous);
             }
-            report_now_playing(agent, state, screen_secret, lounge_token, sid, gsessionid);
         }
         "stopVideo" => {
             {
@@ -979,15 +1010,40 @@ fn run_lounge_worker(state: Arc<SharedState>, mut tx: mpsc::Sender<LoungeCommand
                     continue;
                 }
                 let snap = hb_state.playback.lock().clone();
-                // Keep cast_queue.active_video_id synced when MyTube advances via autoplay
+                // Keep cast_queue synced with MyTube player without clobbering an in-flight switch
                 if let Some(vid) = &snap.video_id {
                     let mut q = hb_state.cast_queue.lock();
-                    if q.active_video_id.as_deref() != Some(vid.as_str()) {
+                    let still_switching = q
+                        .switching_until
+                        .map(|t| Instant::now() < t)
+                        .unwrap_or(false);
+                    if still_switching {
+                        // Only finish the switch once MyTube actually moved off switching_from
+                        // or reached active_video_id.
+                        let reached_target = q.active_video_id.as_deref() == Some(vid.as_str())
+                            && q.switching_from.as_deref() != Some(vid.as_str());
+                        let moved_off_old = q.switching_from.as_deref() != Some(vid.as_str());
+                        if reached_target || (q.active_video_id == q.switching_from && moved_off_old) {
+                            if let Some(idx) = q.video_ids.iter().position(|id| id == vid) {
+                                q.current_index = idx;
+                            } else {
+                                q.list_id = None;
+                            }
+                            q.active_video_id = Some(vid.clone());
+                            q.cpn = random_cpn();
+                            q.switching_until = None;
+                            q.switching_from = None;
+                        }
+                    } else if q.active_video_id.as_deref() != Some(vid.as_str()) {
                         if let Some(idx) = q.video_ids.iter().position(|id| id == vid) {
                             q.current_index = idx;
+                        } else {
+                            q.list_id = None;
                         }
                         q.active_video_id = Some(vid.clone());
+                        q.cpn = random_cpn();
                         q.switching_until = None;
+                        q.switching_from = None;
                     }
                 }
                 let changed = last_vid != snap.video_id || last_paused != Some(snap.paused);
