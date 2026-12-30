@@ -2098,10 +2098,22 @@ impl AppView {
                                     return false;
                                 }
                                 let acc = grant.activate();
-                                t.dialog = None;
                                 t.login.code = None;
                                 t.reload_page = true;
                                 toast(cx, tf!("Signed in as {0}", acc.name));
+                                if !crate::api::web::connected() {
+                                    t.dialog = Some(Dialog::Confirm {
+                                        title: "Kết nối lịch sử & gợi ý YouTube".into(),
+                                        body: format!(
+                                            "Đã đăng nhập với tên {}. Kết nối thêm phiên trình duyệt YouTube (1 lần duy nhất) để đồng bộ gợi ý Trang chủ, Up next đúng gu của bạn, lịch sử xem và bình luận?",
+                                            acc.name
+                                        ),
+                                        confirm: "Kết nối ngay".into(),
+                                        on_confirm: Arc::new(|_, cx| open_web_sign_in(cx)),
+                                    });
+                                } else {
+                                    t.dialog = None;
+                                }
                                 cx.notify();
                                 true
                             })
