@@ -71,7 +71,7 @@ pub fn show_and_sync(window: &gpui_kit::Window, top_inset: f64) {
                 position: LogicalPosition::new(0.0, top_inset).into(),
                 size: LogicalSize::new(w, h).into(),
             };
-            let built = WebViewBuilder::new_with_web_context(&mut context)
+            let built = WebViewBuilder::with_web_context(&mut context)
                 .with_url(NETFLIM_URL)
                 .with_bounds(rect)
                 .with_background_color((13, 13, 16, 255))
@@ -83,13 +83,13 @@ pub fn show_and_sync(window: &gpui_kit::Window, top_inset: f64) {
                     }
                     true
                 })
-                .with_new_window_req_handler(|url, _| {
+                .with_new_window_req_handler(|url| {
                     if url.contains(".supabase.co/auth/v1/authorize") {
                         launch_browser_oauth(&url);
                     } else {
                         let _ = open::that(&url);
                     }
-                    wry::NewWindowResponse::Deny
+                    false
                 })
                 .build_as_child(window);
 
