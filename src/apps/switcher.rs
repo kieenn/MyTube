@@ -85,19 +85,21 @@ impl Render for SwitcherPopupView {
         let select = |target: AppId| {
             move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
                 cx.set_global(SwitcherPopupHandle(None));
-                window.remove_window();
-                #[cfg(target_os = "macos")]
-                if target != AppId::Netflim {
-                    crate::apps::netflim::webview_macos::hide();
-                }
-                #[cfg(target_os = "windows")]
-                if target != AppId::Netflim {
-                    crate::apps::netflim::webview_windows::hide();
-                }
-                if target != AppId::MyTube {
-                    player(cx).update(cx, |pl, cx| pl.set_paused(true, cx));
-                }
-                switch_app(target, cx);
+                window.defer(cx, move |window, cx| {
+                    window.remove_window();
+                    #[cfg(target_os = "macos")]
+                    if target != AppId::Netflim {
+                        crate::apps::netflim::webview_macos::hide();
+                    }
+                    #[cfg(target_os = "windows")]
+                    if target != AppId::Netflim {
+                        crate::apps::netflim::webview_windows::hide();
+                    }
+                    if target != AppId::MyTube {
+                        player(cx).update(cx, |pl, cx| pl.set_paused(true, cx));
+                    }
+                    switch_app(target, cx);
+                });
             }
         };
 

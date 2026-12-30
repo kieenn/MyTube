@@ -1277,13 +1277,17 @@ pub fn prefetch_watch_page(video_id: &str) {
         return;
     }
     let inflight = WATCH_INFLIGHT.get_or_init(Default::default);
-    if !inflight.lock().insert(video_id.to_string()) {
-        return;
+    {
+        let mut guard = inflight.lock();
+        // Limit concurrent hover prefetches so fast cursor sweeps don't flood threads/network.
+        if guard.len() >= 2 || !guard.insert(video_id.to_string()) {
+            return;
+        }
     }
     let id = video_id.to_string();
     std::thread::spawn(move || {
         // Brief dwell so fast cursor sweeps across the grid don't trigger wasted requests.
-        std::thread::sleep(std::time::Duration::from_millis(220));
+        std::thread::sleep(std::time::Duration::from_millis(260));
         if watch_cache_get(&id).is_none() {
             if let Ok(info) = watch_next(&id, None) {
                 watch_cache_put(&id, &info);
@@ -1324,11 +1328,18 @@ pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo
     if let Some(p) = playlist_id {
         body["playlistId"] = json!(p);
     }
-    let r = if crate::api::web::connected() {
-        crate::api::web::web_call("next", body.clone()).or_else(|_| call("next", body))?
-    } else {
-        call("next", body)?
-    };
+    let need_tv_related = !crate::api::web::connected() && crate::api::auth::signed_in();
+    let (r, tv_rel) = std::thread::scope(|s| {
+        let tv_handle = need_tv_related.then(|| s.spawn(|| crate::api::auth::related(video_id).ok()));
+        let primary = if crate::api::web::connected() {
+            crate::api::web::web_call("next", body.clone()).or_else(|_| call("next", body))
+        } else {
+            call("next", body)
+        };
+        let tv = tv_handle.and_then(|h| h.join().ok().flatten());
+        (primary, tv)
+    });
+    let r = r?;
     let mut w = WatchInfo { id: video_id.to_string(), ..Default::default() };
     let results = r.pointer("/contents/twoColumnWatchNextResults").cloned().unwrap_or(Value::Null);
     if let Some(p) = find(&results, "videoPrimaryInfoRenderer") {
@@ -1408,14 +1419,13 @@ pub fn watch_next(video_id: &str, playlist_id: Option<&str>) -> Result<WatchInfo
         w.related_continuation = page.continuation;
     }
     // When signed in with TV OAuth (without web cookies), personalize "Up next" using
-    // the TV OAuth `next` endpoint so 1-step Sign in already gives account-tailored Up next.
-    if !crate::api::web::connected() && crate::api::auth::signed_in() {
-        if let Ok(tv_rel) = crate::api::auth::related(video_id)
-            && !tv_rel.items.is_empty()
-        {
-            w.related = tv_rel.items;
-            w.related_continuation = tv_rel.continuation;
-        }
+    // the parallel TV OAuth `next` result so 1-step Sign in gives account-tailored Up next
+    // without doubling watch-page latency.
+    if let Some(tv_rel) = tv_rel
+        && !tv_rel.items.is_empty()
+    {
+        w.related = tv_rel.items;
+        w.related_continuation = tv_rel.continuation;
     }
     // Comments token
     let mut sections = Vec::new();

@@ -5,7 +5,7 @@
 //! effects, Watch Party, persistent login, and 1-click default-browser Google OAuth.
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::sync::Mutex;
@@ -25,6 +25,10 @@ struct WinWebViewHost {
 
 thread_local! {
     static HOST: RefCell<Option<WinWebViewHost>> = const { RefCell::new(None) };
+    /// Guards against Win32 nested message-loop re-entrancy while WebView2 COM
+    /// calls (`build_as_child`, `set_visible`, `set_bounds`, `evaluate_script`) run.
+    static BUSY: Cell<bool> = const { Cell::new(false) };
+    static CREATE_QUEUED: Cell<bool> = const { Cell::new(false) };
 }
 
 static PENDING_OAUTH_URL: Mutex<Option<String>> = Mutex::new(None);
@@ -44,8 +48,12 @@ fn webview_data_dir() -> std::path::PathBuf {
         .join("webview2")
 }
 
-/// Ensures the NETFLIM `WebView2` is attached, visible, and aligned below `top_inset`.
-pub fn show_and_sync(window: &gpui_kit::Window, top_inset: f64) {
+/// Schedules creation (deferred off `Render::render()` so WebView2's nested Win32
+/// message loop never re-enters GPUI's active draw pass) or syncs bounds/visibility.
+pub fn show_and_sync(window: &mut gpui_kit::Window, cx: &mut gpui_kit::App, top_inset: f64) {
+    if BUSY.with(|b| b.get()) {
+        return;
+    }
     let Some(hwnd) = hwnd_of(window) else {
         return;
     };
@@ -54,46 +62,120 @@ pub fn show_and_sync(window: &gpui_kit::Window, top_inset: f64) {
     let h = ((f32::from(vp.height) as f64) - top_inset).max(1.0);
     let bounds_tuple = (0.0, top_inset, w, h);
 
-    HOST.with(|cell| {
-        let mut slot = cell.borrow_mut();
-
-        let needs_create = match slot.as_ref() {
+    let needs_create = HOST.with(|cell| {
+        let Ok(slot) = cell.try_borrow() else {
+            return false;
+        };
+        match slot.as_ref() {
             None => true,
             Some(host) => host.hwnd != hwnd,
-        };
+        }
+    });
 
-        if needs_create {
+    if needs_create {
+        if CREATE_QUEUED.with(|q| q.replace(true)) {
+            return;
+        }
+        window.defer(cx, move |window, cx| {
+            CREATE_QUEUED.with(|q| q.set(false));
+            // If the user already switched away from NETFLIM before the defer ran, skip creating.
+            if crate::apps::active_app(cx) != crate::apps::AppId::Netflim {
+                return;
+            }
+            create_host(window, top_inset);
+            cx.refresh_windows();
+        });
+        return;
+    }
+
+    // Sync existing host without holding RefCell across WebView2 COM calls.
+    let pending_oauth = PENDING_OAUTH_URL
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .take();
+
+    BUSY.with(|b| b.set(true));
+    HOST.with(|cell| {
+        if let Ok(mut slot) = cell.try_borrow_mut() {
+            if let Some(host) = slot.as_mut() {
+                if let Some(oauth_url) = pending_oauth {
+                    let _ = host.webview.load_url(&oauth_url);
+                }
+
+                if (host.last_bounds.0 - bounds_tuple.0).abs() > 0.5
+                    || (host.last_bounds.1 - bounds_tuple.1).abs() > 0.5
+                    || (host.last_bounds.2 - bounds_tuple.2).abs() > 0.5
+                    || (host.last_bounds.3 - bounds_tuple.3).abs() > 0.5
+                {
+                    let rect = Rect {
+                        position: LogicalPosition::new(0.0, top_inset).into(),
+                        size: LogicalSize::new(w, h).into(),
+                    };
+                    let _ = host.webview.set_bounds(rect);
+                    host.last_bounds = bounds_tuple;
+                }
+                if !host.visible {
+                    let _ = host.webview.set_visible(true);
+                    host.visible = true;
+                }
+            }
+        }
+    });
+    BUSY.with(|b| b.set(false));
+}
+
+fn create_host(window: &gpui_kit::Window, top_inset: f64) {
+    if BUSY.with(|b| b.get()) {
+        return;
+    }
+    let Some(hwnd) = hwnd_of(window) else {
+        return;
+    };
+    let vp = window.viewport_size();
+    let w = (f32::from(vp.width) as f64).max(1.0);
+    let h = ((f32::from(vp.height) as f64) - top_inset).max(1.0);
+    let bounds_tuple = (0.0, top_inset, w, h);
+
+    BUSY.with(|b| b.set(true));
+    // Drop any stale host before building a new one (outside borrow during build_as_child).
+    HOST.with(|cell| {
+        if let Ok(mut slot) = cell.try_borrow_mut() {
             *slot = None;
-            let data_dir = webview_data_dir();
-            let _ = std::fs::create_dir_all(&data_dir);
-            let mut context = WebContext::new(Some(data_dir));
-            let rect = Rect {
-                position: LogicalPosition::new(0.0, top_inset).into(),
-                size: LogicalSize::new(w, h).into(),
-            };
-            let built = WebViewBuilder::with_web_context(&mut context)
-                .with_url(NETFLIM_URL)
-                .with_bounds(rect)
-                .with_background_color((13, 13, 16, 255))
-                .with_autoplay(true)
-                .with_navigation_handler(|url| {
-                    if url.contains(".supabase.co/auth/v1/authorize") {
-                        launch_browser_oauth(&url);
-                        return false;
-                    }
-                    true
-                })
-                .with_new_window_req_handler(|url| {
-                    if url.contains(".supabase.co/auth/v1/authorize") {
-                        launch_browser_oauth(&url);
-                    } else {
-                        let _ = open::that(&url);
-                    }
-                    false
-                })
-                .build_as_child(window);
+        }
+    });
 
-            if let Ok(webview) = built {
+    let data_dir = webview_data_dir();
+    let _ = std::fs::create_dir_all(&data_dir);
+    let mut context = WebContext::new(Some(data_dir));
+    let rect = Rect {
+        position: LogicalPosition::new(0.0, top_inset).into(),
+        size: LogicalSize::new(w, h).into(),
+    };
+    let built = WebViewBuilder::with_web_context(&mut context)
+        .with_url(NETFLIM_URL)
+        .with_bounds(rect)
+        .with_background_color((13, 13, 16, 255))
+        .with_autoplay(true)
+        .with_navigation_handler(|url| {
+            if url.contains(".supabase.co/auth/v1/authorize") {
+                launch_browser_oauth(&url);
+                return false;
+            }
+            true
+        })
+        .with_new_window_req_handler(|url| {
+            if url.contains(".supabase.co/auth/v1/authorize") {
+                launch_browser_oauth(&url);
+            } else {
+                let _ = open::that(&url);
+            }
+            false
+        })
+        .build_as_child(window);
+
+    if let Ok(webview) = built {
+        HOST.with(|cell| {
+            if let Ok(mut slot) = cell.try_borrow_mut() {
                 *slot = Some(WinWebViewHost {
                     webview,
                     _context: context,
@@ -102,90 +184,91 @@ pub fn show_and_sync(window: &gpui_kit::Window, top_inset: f64) {
                     last_bounds: bounds_tuple,
                 });
             }
-            return;
-        }
-
-        if let Some(host) = slot.as_mut() {
-            // Apply pending OAuth callback URL if browser login just completed
-            if let Some(oauth_url) = PENDING_OAUTH_URL
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .take()
-            {
-                let _ = host.webview.load_url(&oauth_url);
-            }
-
-            if (host.last_bounds.0 - bounds_tuple.0).abs() > 0.5
-                || (host.last_bounds.1 - bounds_tuple.1).abs() > 0.5
-                || (host.last_bounds.2 - bounds_tuple.2).abs() > 0.5
-                || (host.last_bounds.3 - bounds_tuple.3).abs() > 0.5
-            {
-                let rect = Rect {
-                    position: LogicalPosition::new(0.0, top_inset).into(),
-                    size: LogicalSize::new(w, h).into(),
-                };
-                let _ = host.webview.set_bounds(rect);
-                host.last_bounds = bounds_tuple;
-            }
-            if !host.visible {
-                let _ = host.webview.set_visible(true);
-                host.visible = true;
-            }
-        }
-    });
+        });
+    }
+    BUSY.with(|b| b.set(false));
 }
 
 /// Polls for any completed browser OAuth callback and loads it into `WebView2`.
 pub fn poll_oauth() {
+    if BUSY.with(|b| b.get()) {
+        return;
+    }
     let pending = PENDING_OAUTH_URL
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .take();
     if let Some(oauth_url) = pending {
+        BUSY.with(|b| b.set(true));
         HOST.with(|cell| {
-            if let Some(host) = cell.borrow().as_ref() {
-                let _ = host.webview.load_url(&oauth_url);
+            if let Ok(slot) = cell.try_borrow() {
+                if let Some(host) = slot.as_ref() {
+                    let _ = host.webview.load_url(&oauth_url);
+                }
             }
         });
+        BUSY.with(|b| b.set(false));
     }
 }
 
 /// Hides the NETFLIM `WebView2` and pauses playing HTML5 media when switching
 /// back to MyTube or App Hub.
 pub fn hide() {
+    if BUSY.with(|b| b.get()) {
+        return;
+    }
+    BUSY.with(|b| b.set(true));
     HOST.with(|cell| {
-        if let Some(host) = cell.borrow_mut().as_mut() {
-            if host.visible {
-                let _ = host.webview.evaluate_script(
-                    "document.querySelectorAll('video,audio').forEach(function(e){try{e.pause();}catch(_){}});",
-                );
-                let _ = host.webview.set_visible(false);
-                host.visible = false;
+        if let Ok(mut slot) = cell.try_borrow_mut() {
+            if let Some(host) = slot.as_mut() {
+                if host.visible {
+                    let _ = host.webview.evaluate_script(
+                        "document.querySelectorAll('video,audio').forEach(function(e){try{e.pause();}catch(_){}});",
+                    );
+                    let _ = host.webview.set_visible(false);
+                    host.visible = false;
+                }
+            }
+        }
+    });
+    BUSY.with(|b| b.set(false));
+}
+
+pub fn go_back() {
+    if BUSY.with(|b| b.get()) {
+        return;
+    }
+    HOST.with(|cell| {
+        if let Ok(slot) = cell.try_borrow() {
+            if let Some(host) = slot.as_ref() {
+                let _ = host.webview.evaluate_script("window.history.back();");
             }
         }
     });
 }
 
-pub fn go_back() {
-    HOST.with(|cell| {
-        if let Some(host) = cell.borrow().as_ref() {
-            let _ = host.webview.evaluate_script("window.history.back();");
-        }
-    });
-}
-
 pub fn go_forward() {
+    if BUSY.with(|b| b.get()) {
+        return;
+    }
     HOST.with(|cell| {
-        if let Some(host) = cell.borrow().as_ref() {
-            let _ = host.webview.evaluate_script("window.history.forward();");
+        if let Ok(slot) = cell.try_borrow() {
+            if let Some(host) = slot.as_ref() {
+                let _ = host.webview.evaluate_script("window.history.forward();");
+            }
         }
     });
 }
 
 pub fn reload() {
+    if BUSY.with(|b| b.get()) {
+        return;
+    }
     HOST.with(|cell| {
-        if let Some(host) = cell.borrow().as_ref() {
-            let _ = host.webview.evaluate_script("window.location.reload();");
+        if let Ok(slot) = cell.try_borrow() {
+            if let Some(host) = slot.as_ref() {
+                let _ = host.webview.evaluate_script("window.location.reload();");
+            }
         }
     });
 }

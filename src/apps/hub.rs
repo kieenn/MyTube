@@ -44,7 +44,7 @@ impl Render for HubView {
                     .h(rems(3.5))
                     .when(show_traffic_lights, |d| d.pl(px(80.)))
                     .when(!show_traffic_lights, |d| d.pl_4())
-                    .pr_4()
+                    .when(is_macos, |d| d.pr_4())
                     .window_control_area(WindowControlArea::Drag)
                     .on_mouse_down(MouseButton::Left, |event, window, cx| {
                         if event.click_count == 2 {
@@ -59,7 +59,13 @@ impl Render for HubView {
                             .text_color(hsla(0., 0., 1., 0.48))
                             .child("NetTube"),
                     )
-                    .child(div().flex_1()),
+                    .child(div().flex_1())
+                    .when(cfg!(windows), |d| {
+                        d.child(crate::ui::app::window_controls_pub(
+                            window.is_maximized(),
+                            cx,
+                        ))
+                    }),
             )
             // Center App Picker Grid
             .child(

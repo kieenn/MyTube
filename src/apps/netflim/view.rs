@@ -2086,7 +2086,7 @@ impl Render for NetflimView {
             crate::apps::netflim::webview_macos::show_and_sync(window, BAR_H);
             #[cfg(target_os = "windows")]
             {
-                crate::apps::netflim::webview_windows::show_and_sync(window, BAR_H);
+                crate::apps::netflim::webview_windows::show_and_sync(window, cx, BAR_H);
                 crate::apps::netflim::webview_windows::poll_oauth();
             }
             let show_traffic_lights = cfg!(target_os = "macos") && !window.is_fullscreen();
