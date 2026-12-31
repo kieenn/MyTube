@@ -284,7 +284,7 @@ impl Default for Settings {
             start_with_windows: false,
             grid_columns: 0,
             up_next_thumbnail_width: DEFAULT_UP_NEXT_THUMBNAIL_WIDTH,
-            region: "US".into(),
+            region: crate::locale::default_region(),
             language: "en".into(),
             original_video_titles: false,
             stream_backend: "auto".into(),
