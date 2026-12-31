@@ -16,7 +16,6 @@ impl HubView {
 impl Render for HubView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let is_macos = cfg!(target_os = "macos");
-        let show_traffic_lights = is_macos && !window.is_fullscreen();
         let remember = remember_startup(cx);
 
         let bg_top = hsla(352. / 360., 0.55, 0.10, 1.0);
@@ -61,11 +60,8 @@ impl Render for HubView {
                     .flex()
                     .flex_none()
                     .items_center()
-                    .justify_between()
-                    .h(rems(3.5))
-                    .when(show_traffic_lights, |d| d.pl(px(80.)))
-                    .when(!show_traffic_lights, |d| d.pl_4())
-                    .when(is_macos, |d| d.pr_4())
+                    .when(is_macos, |d| d.justify_center().h(px(48.)).px_4())
+                    .when(!is_macos, |d| d.justify_between().h(rems(3.5)).pl_4())
                     .window_control_area(WindowControlArea::Drag)
                     .on_mouse_down(MouseButton::Left, |event, window, cx| {
                         if event.click_count == 2 {
@@ -78,25 +74,25 @@ impl Render for HubView {
                             .flex()
                             .items_center()
                             .gap_2p5()
-                            .child(crate::ui::nettube_logo(px(22.)))
+                            .child(crate::ui::nettube_logo(px(20.)))
                             .child(
                                 div()
                                     .flex()
                                     .items_center()
-                                    .h(px(22.))
+                                    .h(px(20.))
                                     .font_family(if cfg!(windows) {
                                         "Bahnschrift"
                                     } else {
                                         "Avenir Next"
                                     })
-                                    .text_size(px(20.))
-                                    .line_height(px(22.))
+                                    .text_size(px(18.))
+                                    .line_height(px(20.))
                                     .font_weight(FontWeight::BOLD)
                                     .child(div().text_color(rgb(0xF5F5F7)).child("Net"))
                                     .child(div().text_color(rgb(0xFF2947)).child("Tube")),
                             ),
                     )
-                    .child(div().flex_1())
+                    .when(!is_macos, |d| d.child(div().flex_1()))
                     .when(cfg!(windows), |d| {
                         d.child(crate::ui::app::window_controls_pub(
                             window.is_maximized(),
